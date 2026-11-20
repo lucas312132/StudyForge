@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Paleta neutra com um único acento. Tokens semânticos para light/dark. */
+:root {
+  --bg: #fbfbfa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f2;
+  --border: #e7e6e3;
+  --fg: #18181b;
+  --muted: #6b6b70;
+  --accent: #4f46e5;
+  --accent-fg: #ffffff;
+  --accent-soft: #eef0ff;
+  --good: #15803d;
+  --warn: #b45309;
+  --bad: #b91c1c;
+}
+
+.dark {
+  --bg: #0b0b0d;
+  --surface: #121215;
+  --surface-2: #19191d;
+  --border: #26262b;
+  --fg: #ededef;
+  --muted: #8e8e96;
+  --accent: #8b87ff;
+  --accent-fg: #0b0b0d;
+  --accent-soft: #1d1c33;
+  --good: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-feature-settings: "ss01", "cv11";
+}
+
+* {
+  border-color: var(--border);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-in {
+  animation: fade-up 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-in {
+    animation: none;
+  }
+}
+
+.prose-lesson p {
+  line-height: 1.7;
+  margin: 0.5rem 0;
+}
+
+/* ---------- Sessão de estudo: movimento e feedback ---------- */
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes burst {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(var(--rot));
+  }
+}
+@keyframes glow {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--good) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+@keyframes flip-in {
+  from {
+    opacity: 0;
+    transform: perspective(800px) rotateX(-70deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.anim-slide {
+  animation: slide-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.anim-shake {
+  animation: shake 0.4s ease-in-out;
+}
+.anim-pop {
+  animation: pop 0.35s ease-out;
+}
+.anim-glow {
+  animation: glow 0.7s ease-out;
+}
+.anim-flip {
+  animation: flip-in 0.35s ease-out both;
+  transform-origin: top;
+}
+.confetti {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  animation: burst 0.9s ease-out forwards;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim-slide,
+  .anim-shake,
+  .anim-pop,
+  .anim-glow,
+  .anim-flip,
+  .confetti {
+    animation: none;
+  }
+  .confetti {
+    display: none;
+  }
+}
+
+/* Impressão (ex.: caderno de erros): sempre claro e sem menu. */
+@media print {
+  :root,
+  .dark {
+    --bg: #fff;
+    --surface: #fff;
+    --surface-2: #fff;
+    --border: #ddd;
+    --fg: #000;
+    --muted: #444;
+    --good: #15803d;
+    --bad: #b91c1c;
+  }
+}

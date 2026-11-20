@@ -1,0 +1,57 @@
+import { notFound } from "next/navigation";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { Button, Card, LinkButton, Notice, PageHeader } from "@/components/ui";
+import { reprocessVersion } from "@/lib/actions/projects";
+import { requireUser } from "@/lib/auth";
+import { one } from "@/lib/db";
+import type { Draft } from "@/lib/edital/types";
+import { DraftEditor } from "./editor";
+
+export const metadata = { title: "Análise do edital" };
+
+export default async function ReviewPage({ params }: { params: Promise<{ id: string; versionId: string }> }) {
+  const { id, versionId } = await params;
+  const user = await requireUser();
+  const v = await one<{ id: string; version: number; filename: string; status: string; error: string | null; method: string | null; analysis: Draft | null; diff: { added: string[]; removed: string[]; kept: number } | null; ocr_used: boolean }>(
+    `SELECT id, version, filename, status, error, method, analysis, diff, ocr_used FROM edital_versions WHERE id=$1 AND project_id=$2 AND user_id=$3`,
+    [versionId, id, user.id],
+  );
+  if (!v) notFound();
+
+  return (
+    <>
+      <PageHeader title="Análise do edital" subtitle={`${v.filename} · versão ${v.version}`} />
+      {(v.status === "uploaded" || v.status === "processing") && (
+        <Card className="flex items-center gap-3">
+          <AutoRefresh />
+          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+          <div>
+            <div className="font-medium">Lendo e organizando o edital…</div>
+            <div className="text-sm text-muted">Extração de texto, OCR quando necessário e identificação de disciplinas, assuntos, pesos e critérios. Isso pode levar alguns minutos.</div>
+          </div>
+        </Card>
+      )}
+      {v.status === "error" && (
+        <Card className="space-y-3">
+          <Notice tone="bad">Não foi possível analisar o documento: {v.error}</Notice>
+          <div className="flex gap-2">
+            <form action={reprocessVersion}>
+              <input type="hidden" name="versionId" value={v.id} />
+              <Button>Tentar novamente</Button>
+            </form>
+            <LinkButton href={`/app/projects/${id}/import`} variant="secondary">
+              Enviar outro arquivo
+            </LinkButton>
+          </div>
+        </Card>
+      )}
+      {v.status === "review" && v.analysis && <DraftEditor versionId={v.id} initial={v.analysis} diff={v.diff} method={v.method ?? "heuristic"} />}
+      {(v.status === "confirmed" || v.status === "superseded") && (
+        <Card className="space-y-3">
+          <Notice tone="good">Esta versão já foi {v.status === "confirmed" ? "confirmada" : "substituída por uma retificação"}.</Notice>
+          <LinkButton href={`/app/projects/${id}`}>Ver grade de disciplinas</LinkButton>
+        </Card>
+      )}
+    </>
+  );
+}

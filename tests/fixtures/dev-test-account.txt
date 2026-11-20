@@ -1,0 +1,3 @@
+Conta local de teste (só PGlite de desenvolvimento)
+email: verif-basicas@studyforge.test
+senha: 9cp_TP9a6GOm

@@ -1,0 +1,125 @@
+"use server";
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { z } from "zod/v4";
+import type { ActionState } from "@/components/action-form";
+import { requireUser, sha256 } from "../auth";
+import { one, q } from "../db";
+import { confirmVersion, processVersion } from "../edital/analyze";
+import { MIME, sniff } from "../edital/extract";
+import { DraftNodeSchema, type Draft } from "../edital/types";
+import { regeneratePlan } from "../learning/planner";
+import { ownedProject } from "../project";
+import { rateLimit } from "../ratelimit";
+
+export async function setActiveProject(fd: FormData) {
+  const user = await requireUser();
+  const id = String(fd.get("projectId"));
+  if (await ownedProject(user.id, id)) await q(`UPDATE user_settings SET active_project_id=$2 WHERE user_id=$1`, [user.id, id]);
+  revalidatePath("/app", "layout");
+  redirect("/app");
+}
+
+const ProjectInput = z.object({
+  name: z.string().trim().min(2, "Dê um nome ao projeto").max(120),
+  exam_date: z.union([z.literal(""), z.iso.date()]).transform((d) => d || null),
+});
+
+export async function createProject(_: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const p = ProjectInput.safeParse({ name: fd.get("name"), exam_date: fd.get("exam_date") ?? "" });
+  if (!p.success) return { error: p.error.issues[0].message };
+  const r = await one<{ id: string }>(`INSERT INTO study_projects(user_id, name, exam_date) VALUES ($1,$2,$3) RETURNING id`, [user.id, p.data.name, p.data.exam_date]);
+  await q(`UPDATE user_settings SET active_project_id=$2 WHERE user_id=$1`, [user.id, r!.id]);
+  redirect(`/app/projects/${r!.id}/import`);
+}
+
+export async function updateProject(_: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const id = String(fd.get("id"));
+  const p = ProjectInput.safeParse({ name: fd.get("name"), exam_date: fd.get("exam_date") ?? "" });
+  if (!p.success) return { error: p.error.issues[0].message };
+  await q(`UPDATE study_projects SET name=$3, exam_date=$4, plan_generated_on=NULL WHERE id=$1 AND user_id=$2`, [id, user.id, p.data.name, p.data.exam_date]);
+  revalidatePath("/app", "layout");
+  return { ok: "Projeto atualizado. O plano será recalculado." };
+}
+
+export async function deleteProject(fd: FormData) {
+  const user = await requireUser();
+  await q(`DELETE FROM study_projects WHERE id=$1 AND user_id=$2`, [String(fd.get("id")), user.id]);
+  revalidatePath("/app", "layout");
+  redirect("/app/projects");
+}
+
+/** Recebe o edital, valida tipo (magic bytes) e tamanho, grava e dispara o processamento em segundo plano. */
+export async function uploadEdital(_: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const projectId = String(fd.get("projectId"));
+  if (!(await ownedProject(user.id, projectId))) return { error: "Projeto não encontrado." };
+  if (!rateLimit(`upload:${user.id}`, 10, 60 * 60_000)) return { error: "Limite de envios por hora atingido." };
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Selecione um arquivo." };
+  const maxMb = Number(process.env.MAX_UPLOAD_MB || 20);
+  if (file.size > maxMb * 1024 * 1024) return { error: `Arquivo maior que ${maxMb} MB.` };
+  const buf = Buffer.from(await file.arrayBuffer());
+  const kind = sniff(buf, file.name);
+  if (!kind) return { error: "Formato não suportado. Envie PDF, DOCX, TXT, PNG ou JPG." };
+
+  const dir = path.resolve(/*turbopackIgnore: true*/ process.env.UPLOAD_DIR || "./data/uploads", user.id);
+  await fs.mkdir(dir, { recursive: true });
+  const storage = path.join(/*turbopackIgnore: true*/ dir, `${randomUUID()}.${kind}`); // nome gerado: nunca usamos o nome enviado no caminho
+  await fs.writeFile(storage, buf);
+  const v = await one<{ id: string }>(
+    `INSERT INTO edital_versions(project_id, user_id, version, filename, mime, size_bytes, storage_path, sha256)
+     VALUES ($1,$2,(SELECT coalesce(max(version),0)+1 FROM edital_versions WHERE project_id=$1),$3,$4,$5,$6,$7) RETURNING id`,
+    [projectId, user.id, file.name.slice(0, 200), MIME[kind], file.size, storage, sha256(buf)],
+  );
+  after(() => processVersion(v!.id));
+  redirect(`/app/projects/${projectId}/review/${v!.id}`);
+}
+
+export async function reprocessVersion(fd: FormData) {
+  const user = await requireUser();
+  const id = String(fd.get("versionId"));
+  const v = await one<{ project_id: string }>(`SELECT project_id FROM edital_versions WHERE id=$1 AND user_id=$2 AND status IN ('error','review')`, [id, user.id]);
+  if (!v) return;
+  await q(`UPDATE edital_versions SET status='uploaded' WHERE id=$1`, [id]);
+  after(() => processVersion(id));
+  redirect(`/app/projects/${v.project_id}/review/${id}`);
+}
+
+const DraftInput = z.object({
+  exam: z.object({ name: z.string().nullable(), organizer: z.string().nullable(), institution: z.string().nullable(), role: z.string().nullable() }),
+  subjects: z.array(DraftNodeSchema).min(1, "Mantenha ao menos uma disciplina.").max(100),
+  criteria: z.array(z.string()),
+  stages: z.array(z.object({ name: z.string(), date: z.string().nullable() })),
+  references: z.array(z.string()),
+  legislation: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+
+/** Validação humana: o usuário confirma (ou corrige) a estrutura antes de ela virar plano. */
+export async function confirmEdital(versionId: string, draft: Draft): Promise<ActionState> {
+  const user = await requireUser();
+  const p = DraftInput.safeParse(draft);
+  if (!p.success) return { error: p.error.issues[0].message };
+  let projectId: string;
+  try {
+    await confirmVersion(user.id, versionId, p.data as Draft);
+    projectId = (await one<{ project_id: string }>(`SELECT project_id FROM edital_versions WHERE id=$1`, [versionId]))!.project_id;
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  try {
+    await regeneratePlan(user.id, projectId);
+  } catch (e) {
+    console.error("[plan] falha ao gerar plano; será regenerado ao abrir o painel", e); // plan_generated_on ficou NULL
+  }
+  revalidatePath("/app", "layout");
+  redirect(`/app/projects/${projectId}`);
+}

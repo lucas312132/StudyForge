@@ -1,0 +1,211 @@
+import fs from "node:fs/promises";
+import { aiEnabled, generateObject, UNTRUSTED_RULE } from "../ai/provider";
+import { one, q, tx } from "../db";
+import { containsExcerpt, coverage, normalize } from "../text";
+import { extractText, type FileKind } from "./extract";
+import { parseHeuristic } from "./heuristic";
+import { AnalysisSchema, type Analysis, type Draft, type DraftNode } from "./types";
+
+/** EditalAnalyzer + SyllabusMapper: lê o documento inteiro e devolve a estrutura hierárquica. */
+async function analyzeWithAI(userId: string, pages: string[], pdf: Buffer | null): Promise<Analysis> {
+  const text = pages.map((p, i) => `[[página ${i + 1}]]\n${p}`).join("\n");
+  const hasText = text.replace(/\s|\[\[página \d+\]\]/g, "").length > 200;
+  return generateObject({
+    agent: "EditalAnalyzer",
+    userId,
+    schema: AnalysisSchema,
+    maxTokens: 32000,
+    attachments: !hasText && pdf ? [{ kind: "pdf", mediaType: "application/pdf", base64: pdf.toString("base64") }] : [],
+    system: `Você é o EditalAnalyzer, especialista em editais de concursos e exames.
+${UNTRUSTED_RULE}
+Tarefa: extrair do documento, de forma literal e completa, a estrutura do conteúdo programático.
+Regras:
+- Liste TODAS as disciplinas, assuntos e subassuntos exatamente como aparecem. Não resuma, não agrupe, não acrescente.
+- Nunca inclua tópicos ausentes do documento. Se algo estiver ilegível ou ambíguo, registre em "warnings".
+- "excerpt": copie um trecho literal curto (até 160 caracteres) do documento onde o item aparece.
+- "page": número da página indicado pelo marcador [[página N]] (ou da página do PDF). null se não souber.
+- Peso e quantidade de questões apenas se o documento informar; caso contrário null.`,
+    prompt: hasText ? `<documento>\n${text}\n</documento>` : "O edital está no PDF anexo (documento digitalizado). Analise-o.",
+  });
+}
+
+const toNode = (n: { title: string; page: number | null; excerpt: string | null }, children: DraftNode[] = []): DraftNode => ({
+  title: n.title.trim(),
+  page: n.page,
+  excerpt: n.excerpt,
+  flags: [],
+  children,
+});
+
+export function analysisToDraft(a: Analysis): Draft {
+  return {
+    ...a,
+    subjects: a.subjects.map((s) => ({
+      ...toNode(s, s.topics.map((t) => toNode(t, t.subtopics.map((st) => toNode(st))))),
+      weight: s.weight,
+      questionCount: s.questionCount,
+    })),
+  };
+}
+
+/** Confere cada item contra o texto extraído: o que não for localizado é sinalizado para revisão humana. */
+export function validateAgainstText(d: Draft, fullText: string, paged = true): Draft {
+  const check = (n: DraftNode, depth: number): DraftNode => {
+    const flags = new Set(n.flags);
+    const found = (n.excerpt && containsExcerpt(fullText, n.excerpt)) || coverage(n.title, fullText) >= 0.8;
+    if (!found) flags.add("not_in_text");
+    if (paged && n.page == null) flags.add("no_page");
+    if (depth === 0 && n.weight == null && n.questionCount == null) flags.add("no_weight");
+    return { ...n, flags: [...flags], children: n.children.map((c) => check(c, depth + 1)) };
+  };
+  return { ...d, subjects: d.subjects.map((s) => check(s, 0)) };
+}
+
+export const pathKeys = (d: { subjects: DraftNode[] }) => {
+  const out = new Map<string, string>();
+  const walk = (n: DraftNode, prefix: string[]) => {
+    const p = [...prefix, n.title];
+    out.set(p.map(normalize).join("/"), p.join(" › "));
+    n.children.forEach((c) => walk(c, p));
+  };
+  d.subjects.forEach((s) => walk(s, []));
+  return out;
+};
+
+export function diffDrafts(prev: { subjects: DraftNode[] }, next: { subjects: DraftNode[] }) {
+  const a = pathKeys(prev);
+  const b = pathKeys(next);
+  return {
+    added: [...b].filter(([k]) => !a.has(k)).map(([, v]) => v),
+    removed: [...a].filter(([k]) => !b.has(k)).map(([, v]) => v),
+    kept: [...b].filter(([k]) => a.has(k)).length,
+  };
+}
+
+/** Árvore confirmada atual (ativa) de um projeto, no formato de rascunho. */
+export async function currentTree(projectId: string): Promise<DraftNode[]> {
+  const rows = await q<{ id: string; parent_id: string | null; title: string; source_page: number | null; source_excerpt: string | null; weight: string | null; question_count: number | null; flags: string[] }>(
+    `SELECT id, parent_id, title, source_page, source_excerpt, weight, question_count, flags FROM syllabus_nodes
+     WHERE project_id=$1 AND removed_in_version_id IS NULL ORDER BY position`,
+    [projectId],
+  );
+  const build = (parent: string | null): DraftNode[] =>
+    rows
+      .filter((r) => r.parent_id === parent)
+      .map((r) => ({
+        title: r.title,
+        page: r.source_page,
+        excerpt: r.source_excerpt,
+        flags: r.flags,
+        weight: r.weight == null ? null : Number(r.weight),
+        questionCount: r.question_count,
+        children: build(r.id),
+      }));
+  return build(null);
+}
+
+/** Pipeline completo de uma versão: extração → (OCR) → análise → validação → diff. Erros ficam registrados para reprocessamento. */
+export async function processVersion(versionId: string) {
+  const v = await one<{ id: string; user_id: string; project_id: string; storage_path: string; mime: string; filename: string }>(
+    `UPDATE edital_versions SET status='processing', error=NULL WHERE id=$1 RETURNING id, user_id, project_id, storage_path, mime, filename`,
+    [versionId],
+  );
+  if (!v) return;
+  try {
+    const buf = await fs.readFile(v.storage_path);
+    const kind = (Object.entries({ pdf: "application/pdf", txt: "text/plain", png: "image/png", jpeg: "image/jpeg" }).find(([, m]) => m === v.mime)?.[0] ?? "docx") as FileKind;
+    const ex = await extractText(buf, kind);
+    const fullText = ex.pages.join("\n");
+
+    let draft: Draft;
+    let method: "ai" | "heuristic";
+    if (aiEnabled()) {
+      draft = analysisToDraft(await analyzeWithAI(v.user_id, ex.pages, kind === "pdf" ? buf : null));
+      method = "ai";
+    } else {
+      if (ex.scanned) throw new Error("PDF digitalizado (sem camada de texto). Configure ANTHROPIC_API_KEY para leitura por IA ou envie imagens das páginas (OCR).");
+      draft = parseHeuristic(ex.pages);
+      method = "heuristic";
+    }
+    // Sem texto extraído (PDF digitalizado lido pela IA) não há como validar literalmente.
+    if (fullText.replace(/\s/g, "").length > 200) draft = validateAgainstText(draft, fullText, ex.pages.length > 1);
+    else draft.warnings.push("Documento digitalizado: os trechos citados não puderam ser conferidos automaticamente com o texto.");
+    if (ex.ocrUsed) {
+      draft.warnings.push("Texto obtido por OCR: confira nomes e números com o documento original.");
+      const mark = (n: DraftNode) => (n.flags.push("ocr"), n.children.forEach(mark));
+      draft.subjects.forEach(mark);
+    }
+
+    const prev = await currentTree(v.project_id);
+    const diff = prev.length ? diffDrafts({ subjects: prev }, draft) : null;
+    await q(`UPDATE edital_versions SET status='review', pages=$2, ocr_used=$3, method=$4, analysis=$5, diff=$6 WHERE id=$1`, [
+      v.id,
+      JSON.stringify(ex.pages),
+      ex.ocrUsed,
+      method,
+      JSON.stringify(draft),
+      diff && JSON.stringify(diff),
+    ]);
+  } catch (e) {
+    console.error("[edital] falha no processamento", versionId, e);
+    await q(`UPDATE edital_versions SET status='error', error=$2 WHERE id=$1`, [v.id, String((e as Error).message).slice(0, 500)]);
+  }
+}
+
+/**
+ * Confirma a estrutura revisada. Em retificações, itens com o mesmo caminho mantêm o id
+ * (preservando histórico de estudo); itens ausentes são marcados como removidos, nunca apagados.
+ */
+export async function confirmVersion(userId: string, versionId: string, draft: Draft) {
+  await tx(async (t) => {
+    const v = (await t.query<{ project_id: string }>(`SELECT project_id FROM edital_versions WHERE id=$1 AND user_id=$2 AND status='review'`, [versionId, userId])).rows[0];
+    if (!v) throw new Error("Versão não encontrada ou já confirmada.");
+    const existing = (
+      await t.query<{ id: string; parent_id: string | null; title: string }>(
+        `SELECT id, parent_id, title FROM syllabus_nodes WHERE project_id=$1 AND removed_in_version_id IS NULL`,
+        [v.project_id],
+      )
+    ).rows;
+    const byId = new Map(existing.map((r) => [r.id, r]));
+    const keyOf = (id: string): string => {
+      const r = byId.get(id)!;
+      return (r.parent_id ? keyOf(r.parent_id) + "/" : "") + normalize(r.title);
+    };
+    const byKey = new Map(existing.map((r) => [keyOf(r.id), r.id]));
+    const kept = new Set<string>();
+    const kinds = ["subject", "topic", "subtopic"] as const;
+
+    const save = async (n: DraftNode, parentId: string | null, parentKey: string, depth: number, pos: number) => {
+      const key = (parentKey ? parentKey + "/" : "") + normalize(n.title);
+      const existingId = byKey.get(key);
+      let id: string;
+      const vals = [n.title, n.weight ?? null, n.questionCount ?? null, pos, n.page, n.excerpt, n.flags];
+      if (existingId) {
+        id = existingId;
+        await t.query(
+          `UPDATE syllabus_nodes SET title=$2, weight=$3, question_count=$4, position=$5, source_page=$6, source_excerpt=$7, flags=$8 WHERE id=$1`,
+          [id, ...vals],
+        );
+      } else {
+        id = (
+          await t.query<{ id: string }>(
+            `INSERT INTO syllabus_nodes(project_id, user_id, parent_id, kind, title, weight, question_count, position, source_page, source_excerpt, flags, origin_version_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+            [v.project_id, userId, parentId, kinds[Math.min(depth, 2)], ...vals, versionId],
+          )
+        ).rows[0].id;
+      }
+      kept.add(id);
+      for (const [i, c] of n.children.entries()) await save(c, id, key, depth + 1, i);
+    };
+    for (const [i, s] of draft.subjects.entries()) await save(s, null, "", 0, i);
+
+    const removed = existing.filter((r) => !kept.has(r.id)).map((r) => r.id);
+    if (removed.length) await t.query(`UPDATE syllabus_nodes SET removed_in_version_id=$1 WHERE id = ANY($2::uuid[])`, [versionId, removed]);
+    await t.query(`UPDATE edital_versions SET status='superseded' WHERE project_id=$1 AND status='confirmed'`, [v.project_id]);
+    await t.query(`UPDATE edital_versions SET status='confirmed', confirmed_at=now(), analysis=$2 WHERE id=$1`, [versionId, JSON.stringify(draft)]);
+    // Retificação: itens pendentes de assuntos removidos saem do plano; o plano é regenerado.
+    await t.query(`DELETE FROM plan_items WHERE project_id=$1 AND status='pending' AND NOT manual`, [v.project_id]);
+    await t.query(`UPDATE study_projects SET plan_generated_on=NULL WHERE id=$1`, [v.project_id]);
+  });
+}

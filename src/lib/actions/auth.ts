@@ -1,0 +1,83 @@
+"use server";
+
+import { randomBytes } from "node:crypto";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { z } from "zod/v4";
+import type { ActionState } from "@/components/action-form";
+import { endSession, hashPassword, sha256, startSession, verifyPassword } from "../auth";
+import { one, q, tx } from "../db";
+import { rateLimit } from "../ratelimit";
+
+const ip = async () => (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "local";
+
+const SignUp = z.object({
+  name: z.string().trim().min(2, "Informe seu nome").max(80),
+  email: z.email("E-mail inválido").max(200).transform((e) => e.toLowerCase()),
+  password: z.string().min(8, "A senha precisa de ao menos 8 caracteres").max(200),
+  consent: z.literal("on", "É preciso aceitar a política de privacidade"),
+});
+
+export async function signupAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  if (!rateLimit(`signup:${await ip()}`, 10, 10 * 60_000)) return { error: "Muitas tentativas. Aguarde alguns minutos." };
+  const p = SignUp.safeParse(Object.fromEntries(fd));
+  if (!p.success) return { error: p.error.issues[0].message };
+  if (await one(`SELECT 1 FROM users WHERE email=$1`, [p.data.email])) return { error: "Já existe uma conta com este e-mail." };
+  const hash = await hashPassword(p.data.password);
+  const userId = await tx(async (t) => {
+    const u = (await t.query<{ id: string }>(`INSERT INTO users(email, name, password_hash) VALUES ($1,$2,$3) RETURNING id`, [p.data.email, p.data.name, hash])).rows[0];
+    await t.query(`INSERT INTO user_settings(user_id) VALUES ($1)`, [u.id]);
+    return u.id;
+  });
+  await startSession(userId);
+  redirect("/app/onboarding");
+}
+
+export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  if (!rateLimit(`login:${await ip()}:${email}`, 8, 15 * 60_000)) return { error: "Muitas tentativas. Aguarde 15 minutos." };
+  const u = await one<{ id: string; password_hash: string }>(`SELECT id, password_hash FROM users WHERE email=$1`, [email]);
+  if (!u || !(await verifyPassword(password, u.password_hash))) return { error: "E-mail ou senha incorretos." };
+  await startSession(u.id);
+  redirect("/app");
+}
+
+export async function logoutAction() {
+  await endSession();
+  redirect("/");
+}
+
+export async function forgotAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  if (!rateLimit(`forgot:${await ip()}`, 5, 15 * 60_000)) return { error: "Muitas solicitações. Aguarde alguns minutos." };
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const u = await one<{ id: string }>(`SELECT id FROM users WHERE email=$1`, [email]);
+  if (u) {
+    const token = randomBytes(32).toString("base64url");
+    await q(`INSERT INTO password_resets(token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '1 hour')`, [sha256(token), u.id]);
+    const link = `${process.env.APP_URL || "http://localhost:3000"}/reset/${token}`;
+    // Sem provedor de e-mail configurado: modo desenvolvimento registra o link no log do servidor.
+    console.info(`[auth][modo desenvolvimento] link de redefinição de senha para ${email}: ${link}`);
+  }
+  return { ok: "Se o e-mail estiver cadastrado, enviamos um link de redefinição (válido por 1 hora)." };
+}
+
+export async function resetAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const token = String(fd.get("token") ?? "");
+  const password = String(fd.get("password") ?? "");
+  if (password.length < 8) return { error: "A senha precisa de ao menos 8 caracteres." };
+  const r = await one<{ user_id: string }>(
+    `UPDATE password_resets SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now() RETURNING user_id`,
+    [sha256(token)],
+  );
+  if (!r) return { error: "Link inválido ou expirado. Solicite um novo." };
+  await q(`UPDATE users SET password_hash=$2 WHERE id=$1`, [r.user_id, await hashPassword(password)]);
+  await q(`DELETE FROM sessions WHERE user_id=$1`, [r.user_id]); // encerra sessões antigas
+  await startSession(r.user_id);
+  redirect("/app");
+}
+
+export async function toggleTheme() {
+  const jar = await cookies();
+  jar.set("sf_theme", jar.get("sf_theme")?.value === "light" ? "dark" : "light", { path: "/", maxAge: 365 * 86400, sameSite: "lax" });
+}
