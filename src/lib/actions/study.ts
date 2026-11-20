@@ -57,7 +57,7 @@ export async function saveSettings(_: ActionState, fd: FormData): Promise<Action
 export async function startLesson(_: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireUser();
   const nodeId = String(fd.get("nodeId"));
-  if (!rateLimit(`lesson:${user.id}`, 20, 60 * 60_000)) return { error: "Muitas aulas geradas na última hora. Aguarde um pouco." };
+  if (!(await rateLimit(`lesson:${user.id}`, 20, 60 * 60_000))) return { error: "Muitas aulas geradas na última hora. Aguarde um pouco." };
   try {
     await createLesson(user.id, nodeId);
   } catch (e) {
@@ -71,7 +71,7 @@ export async function researchMaterials(_: ActionState, fd: FormData): Promise<A
   const user = await requireUser();
   const node = await getNode(user.id, String(fd.get("nodeId")));
   if (!node) return { error: "Assunto não encontrado." };
-  if (!rateLimit(`research:${user.id}`, 30, 60 * 60_000)) return { error: "Limite de pesquisas por hora atingido." };
+  if (!(await rateLimit(`research:${user.id}`, 30, 60 * 60_000))) return { error: "Limite de pesquisas por hora atingido." };
   const r = await researchNode(user.id, { id: node.id, projectId: node.project_id, title: node.title, subjectTitle: node.subject_title, excerpt: node.source_excerpt });
   revalidatePath("/app/library");
   revalidatePath(`/app/learn/${node.id}`);
@@ -85,7 +85,7 @@ export async function researchMaterials(_: ActionState, fd: FormData): Promise<A
 
 export async function practiceMore(_: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireUser();
-  if (!rateLimit(`practice:${user.id}`, 30, 60 * 60_000)) return { error: "Limite de geração de questões por hora atingido." };
+  if (!(await rateLimit(`practice:${user.id}`, 30, 60 * 60_000))) return { error: "Limite de geração de questões por hora atingido." };
   try {
     const ids = await generatePractice(user.id, String(fd.get("nodeId")), 5);
     revalidatePath("/app/questions");
@@ -108,7 +108,7 @@ export async function tutorChat(nodeId: string, message: string): Promise<{ repl
   const user = await requireUser();
   if (!aiEnabled()) return { error: "O chat com o professor requer IA configurada." };
   if (!message.trim() || message.length > 2000) return { error: "Mensagem vazia ou longa demais." };
-  if (!rateLimit(`chat:${user.id}`, 60, 60 * 60_000)) return { error: "Muitas mensagens. Aguarde um pouco." };
+  if (!(await rateLimit(`chat:${user.id}`, 60, 60 * 60_000))) return { error: "Muitas mensagens. Aguarde um pouco." };
   const node = await getNode(user.id, nodeId);
   if (!node) return { error: "Assunto não encontrado." };
   const history = await q<{ role: "user" | "assistant"; content: string }>(

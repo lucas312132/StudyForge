@@ -43,12 +43,12 @@ const UA = "StudyForgeAI/0.1 (plataforma educacional; contato via site)";
 /** MediaWiki aberto (Wikipédia, Wikilivros): API pública, texto CC BY-SA. */
 async function mediawiki(host: string, sourceName: string, kind: string, query: string): Promise<Found[]> {
   const base = `https://${host}/w/api.php`;
-  const s = await fetch(`${base}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`, { headers: { "User-Agent": UA } });
+  const s = await fetch(`${base}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
   if (!s.ok) throw new Error(`${sourceName} respondeu ${s.status}`);
   const hits = ((await s.json()).query?.search ?? []) as { pageid: number; title: string; snippet: string; timestamp: string }[];
   const out: Found[] = [];
   for (const h of hits.slice(0, 3)) {
-    const r = await fetch(`${base}?action=query&prop=extracts|info&inprop=url&explaintext=1&exchars=8000&pageids=${h.pageid}&format=json`, { headers: { "User-Agent": UA } });
+    const r = await fetch(`${base}?action=query&prop=extracts|info&inprop=url&explaintext=1&exchars=8000&pageids=${h.pageid}&format=json`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
     const page = r.ok ? Object.values((await r.json()).query?.pages ?? {})[0] as { extract?: string; fullurl?: string } : null;
     out.push({
       title: h.title,
@@ -69,6 +69,7 @@ async function brave(query: string): Promise<Found[]> {
   if (!key) return [];
   const r = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&country=br&search_lang=pt-br&count=8`, {
     headers: { "X-Subscription-Token": key, Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
   });
   if (!r.ok) throw new Error(`Brave Search respondeu ${r.status}`);
   const results = ((await r.json()).web?.results ?? []) as { title: string; url: string; description: string; page_age?: string }[];
@@ -160,5 +161,64 @@ export async function researchNode(userId: string, node: { id: string; projectId
     );
     saved++;
   }
-  return { saved: saved + legal.materials.length, legal: legal.materials.length, discarded, errors };
+  const total = saved + legal.materials.length;
+  // Wikipédia e Wikilivros falharam juntas: provável falta de internet; não marca como pesquisado para tentar de novo.
+  const offline = !total && errors.filter((e) => /^(Wikilivros|Wikipédia):/.test(e)).length === 2;
+  if (!offline) await q(`UPDATE syllabus_nodes SET researched_at=now() WHERE id=$1`, [node.id]);
+  return { saved: total, legal: legal.materials.length, discarded, errors, offline };
+}
+
+// ---------- Pesquisa automática do edital inteiro ----------
+
+// Assuntos pesquisáveis: tópicos, e disciplinas que não têm tópicos.
+const RESEARCHABLE = `n.project_id=$1 AND n.removed_in_version_id IS NULL
+  AND (n.kind='topic' OR (n.kind='subject' AND NOT EXISTS (SELECT 1 FROM syllabus_nodes c WHERE c.parent_id=n.id AND c.removed_in_version_id IS NULL)))`;
+
+// shortcut: controle em memória do processo; com várias instâncias, duas podem pesquisar o mesmo projeto (só duplica trabalho, o ON CONFLICT evita duplicar materiais).
+const running = new Set<string>();
+const lastRun = new Map<string, number>(); // evita reiniciar a cada atualização da página quando um assunto falha
+const COOLDOWN = 2 * 60_000;
+
+export async function researchProgress(projectId: string) {
+  const r = await q<{ total: number; done: number }>(
+    `SELECT count(*)::int total, count(n.researched_at)::int done FROM syllabus_nodes n WHERE ${RESEARCHABLE}`,
+    [projectId],
+  );
+  return { ...r[0], running: running.has(projectId), coolingDown: Date.now() - (lastRun.get(projectId) ?? 0) < COOLDOWN };
+}
+
+/**
+ * Pesquisa materiais para todos os assuntos do edital ainda não pesquisados, na ordem do edital, 3 por vez.
+ * `force` (edital acabou de ser confirmado) ignora a pausa entre execuções; uma execução em andamento nunca é duplicada.
+ */
+export async function researchProject(userId: string, projectId: string, force = false) {
+  if (running.has(projectId) || (!force && Date.now() - (lastRun.get(projectId) ?? 0) < COOLDOWN)) return;
+  running.add(projectId);
+  try {
+    const todo = await q<{ id: string; title: string; excerpt: string | null; subject: string }>(
+      `SELECT n.id, n.title, n.source_excerpt excerpt, coalesce(p.title, n.title) subject
+       FROM syllabus_nodes n LEFT JOIN syllabus_nodes p ON p.id=n.parent_id
+       WHERE ${RESEARCHABLE} AND n.researched_at IS NULL AND n.user_id=$2
+       ORDER BY coalesce(p.position, n.position), n.position`,
+      [projectId, userId],
+    );
+    let offline = false;
+    const worker = async () => {
+      for (let n = todo.shift(); n && !offline; n = todo.shift()) {
+        try {
+          const r = await researchNode(userId, { id: n.id, projectId, title: n.title, subjectTitle: n.subject, excerpt: n.excerpt });
+          if (r.offline) offline = true; // para e tenta de novo na próxima visita à biblioteca
+        } catch (e) {
+          // Falha de um assunto não derruba os outros (nem libera uma segunda execução com estes ainda rodando).
+          console.error("[research] falha no assunto", n.id, e);
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  } catch (e) {
+    console.error("[research] pesquisa automática interrompida", e);
+  } finally {
+    running.delete(projectId);
+    lastRun.set(projectId, Date.now());
+  }
 }

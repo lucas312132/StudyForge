@@ -60,9 +60,39 @@ body {
   border-color: var(--border);
 }
 
+/* Partes do navegador que não desenhamos também seguem a paleta. */
+:root {
+  color-scheme: light;
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+  scrollbar-color: var(--border) transparent;
+}
+.dark {
+  color-scheme: dark;
+}
+::selection {
+  background: color-mix(in oklab, var(--accent) 35%, transparent);
+  color: var(--fg);
+}
+/* Em camada base: utilitários como text-balance ainda vencem. */
+@layer base {
+  p,
+  li {
+    text-wrap: pretty;
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Tailwind 4 deixa botões com cursor padrão: tudo que é clicável mostra a mãozinha. */
+button:not(:disabled),
+select:not(:disabled),
+summary,
+[role="button"] {
+  cursor: pointer;
 }
 
 @keyframes fade-up {

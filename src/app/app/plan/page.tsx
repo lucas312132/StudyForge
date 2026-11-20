@@ -22,12 +22,12 @@ const br = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString("pt-B
 const weekday = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
 const small = "h-8 px-2 text-xs";
 
-function StatusButton({ id, status, label }: { id: string; status: string; label: string }) {
+function StatusButton({ id, status, label, variant = "ghost", full }: { id: string; status: string; label: string; variant?: "ghost" | "secondary"; full?: boolean }) {
   return (
     <form action={setPlanItemStatus}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
-      <Button variant="ghost" className={small}>
+      <Button variant={variant} className={`${small} ${full ? "w-full justify-start" : ""}`}>
         {label}
       </Button>
     </form>
@@ -74,19 +74,19 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
       />
       {missed?.n ? (
         <Notice tone="warn">
-          {missed.n} atividade(s) da última semana não foram feitas. Elas não se acumulam: o conteúdo voltou para a fila de prioridades e foi redistribuído sem passar da sua meta diária.
+          {missed.n === 1 ? "1 atividade da última semana não foi feita. Ela não se acumula" : `${missed.n} atividades da última semana não foram feitas. Elas não se acumulam`}: o conteúdo voltou para a fila de prioridades e foi redistribuído sem passar da sua meta diária.
         </Notice>
       ) : null}
 
       <div className="flex items-center justify-between text-sm">
         <Link className="text-muted hover:text-fg" href={`/app/plan?week=${week - 1}`}>
-          ← Semana anterior
+          ← <span className="max-sm:sr-only">Semana </span>anterior
         </Link>
-        <span className="font-medium">
+        <span className="font-medium tabular-nums">
           {br(start)} – {br(end)}
         </span>
         <Link className="text-muted hover:text-fg" href={`/app/plan?week=${week + 1}`}>
-          Próxima semana →
+          Próxima<span className="max-sm:sr-only"> semana</span> →
         </Link>
       </div>
 
@@ -120,28 +120,33 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                       </div>
                       <p className="mt-1 text-xs text-muted">{i.reason}</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1.5">
                       {i.status === "pending" || i.status === "missed" ? (
-                        <>
-                          <StatusButton id={i.id} status="done" label="Concluir" />
-                          <StatusButton id={i.id} status="skipped" label="Pular" />
-                        </>
+                        <StatusButton id={i.id} status="done" label="Concluir" variant="secondary" />
                       ) : (
                         <StatusButton id={i.id} status="pending" label="Desfazer" />
                       )}
-                      <form action={movePlanItem} className="flex items-center gap-1">
-                        <input type="hidden" name="id" value={i.id} />
-                        <input type="date" name="day" defaultValue={i.day < today ? today : i.day} min={today} aria-label="Nova data" className="h-8 rounded-md border bg-surface px-1.5 text-xs" />
-                        <Button variant="ghost" className={small}>
-                          Mover
-                        </Button>
-                      </form>
-                      <form action={deletePlanItem}>
-                        <input type="hidden" name="id" value={i.id} />
-                        <Button variant="ghost" className={`${small} text-bad`}>
-                          Remover
-                        </Button>
-                      </form>
+                      <details className="group relative">
+                        <summary className="flex h-8 list-none items-center rounded-md px-2 text-xs text-muted hover:bg-surface-2 hover:text-fg [&::-webkit-details-marker]:hidden">
+                          Mais<span className="sr-only"> opções de {i.title ?? KIND_LABEL[i.kind]}</span>
+                        </summary>
+                        <div className="absolute right-0 z-10 mt-1 w-56 space-y-2 rounded-lg border bg-surface p-2 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.6)]">
+                          {(i.status === "pending" || i.status === "missed") && <StatusButton id={i.id} status="skipped" label="Pular hoje" full />}
+                          <form action={movePlanItem} className="flex items-center gap-1">
+                            <input type="hidden" name="id" value={i.id} />
+                            <input type="date" name="day" defaultValue={i.day < today ? today : i.day} min={today} aria-label="Nova data" className="h-8 min-w-0 flex-1 rounded-md border bg-surface px-1.5 text-xs" />
+                            <Button variant="ghost" className={small}>
+                              Mover
+                            </Button>
+                          </form>
+                          <form action={deletePlanItem}>
+                            <input type="hidden" name="id" value={i.id} />
+                            <Button variant="ghost" className={`${small} w-full justify-start text-bad`}>
+                              Remover do plano
+                            </Button>
+                          </form>
+                        </div>
+                      </details>
                     </div>
                   </li>
                 ))}

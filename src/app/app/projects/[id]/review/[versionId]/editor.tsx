@@ -63,6 +63,10 @@ export function DraftEditor({ versionId, initial, diff, method }: { versionId: s
             <input className={inputCls} value={d.exam[k] ?? ""} onChange={(e) => setD({ ...d, exam: { ...d.exam, [k]: e.target.value || null } })} placeholder="Não identificado" />
           </label>
         ))}
+        <label className="text-sm">
+          <span className="mb-1 block text-xs text-muted">Data da prova</span>
+          <input type="date" className={inputCls} value={d.exam.examDate ?? ""} onChange={(e) => setD({ ...d, exam: { ...d.exam, examDate: e.target.value || null } })} />
+        </label>
       </Card>
 
       {d.warnings.length > 0 && (

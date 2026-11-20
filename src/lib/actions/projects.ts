@@ -16,6 +16,7 @@ import { DraftNodeSchema, type Draft } from "../edital/types";
 import { regeneratePlan } from "../learning/planner";
 import { ownedProject } from "../project";
 import { rateLimit } from "../ratelimit";
+import { researchProject } from "../research";
 
 export async function setActiveProject(fd: FormData) {
   const user = await requireUser();
@@ -61,7 +62,7 @@ export async function uploadEdital(_: ActionState, fd: FormData): Promise<Action
   const user = await requireUser();
   const projectId = String(fd.get("projectId"));
   if (!(await ownedProject(user.id, projectId))) return { error: "Projeto não encontrado." };
-  if (!rateLimit(`upload:${user.id}`, 10, 60 * 60_000)) return { error: "Limite de envios por hora atingido." };
+  if (!(await rateLimit(`upload:${user.id}`, 10, 60 * 60_000))) return { error: "Limite de envios por hora atingido." };
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Selecione um arquivo." };
   const maxMb = Number(process.env.MAX_UPLOAD_MB || 20);
@@ -94,7 +95,13 @@ export async function reprocessVersion(fd: FormData) {
 }
 
 const DraftInput = z.object({
-  exam: z.object({ name: z.string().nullable(), organizer: z.string().nullable(), institution: z.string().nullable(), role: z.string().nullable() }),
+  exam: z.object({
+    name: z.string().nullable(),
+    organizer: z.string().nullable(),
+    institution: z.string().nullable(),
+    role: z.string().nullable(),
+    examDate: z.iso.date("Data da prova inválida.").nullish(),
+  }),
   subjects: z.array(DraftNodeSchema).min(1, "Mantenha ao menos uma disciplina.").max(100),
   criteria: z.array(z.string()),
   stages: z.array(z.object({ name: z.string(), date: z.string().nullable() })),
@@ -120,6 +127,7 @@ export async function confirmEdital(versionId: string, draft: Draft): Promise<Ac
   } catch (e) {
     console.error("[plan] falha ao gerar plano; será regenerado ao abrir o painel", e); // plan_generated_on ficou NULL
   }
+  after(() => researchProject(user.id, projectId, true)); // busca materiais de todo o conteúdo programático sem o usuário pedir
   revalidatePath("/app", "layout");
   redirect(`/app/projects/${projectId}`);
 }

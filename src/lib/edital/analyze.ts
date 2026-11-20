@@ -3,7 +3,7 @@ import { aiEnabled, generateObject, UNTRUSTED_RULE } from "../ai/provider";
 import { one, q, tx } from "../db";
 import { containsExcerpt, coverage, normalize } from "../text";
 import { extractText, type FileKind } from "./extract";
-import { parseHeuristic } from "./heuristic";
+import { fillWeights, isoDate, parseHeuristic } from "./heuristic";
 import { AnalysisSchema, type Analysis, type Draft, type DraftNode } from "./types";
 
 /** EditalAnalyzer + SyllabusMapper: lê o documento inteiro e devolve a estrutura hierárquica. */
@@ -20,6 +20,8 @@ async function analyzeWithAI(userId: string, pages: string[], pdf: Buffer | null
 ${UNTRUSTED_RULE}
 Tarefa: extrair do documento, de forma literal e completa, a estrutura do conteúdo programático.
 Regras:
+- Use SOMENTE a seção de conteúdo programático (ou "objetos de avaliação"/"conhecimentos básicos e específicos"). Cronograma, retificações ("onde se lê/leia-se"), requisitos, vagas e demais regras do edital NÃO são disciplinas nem assuntos.
+- Se o documento não tiver essa seção (ex.: edital de retificação ou aviso), devolva "subjects" vazio e explique em "warnings".
 - Liste TODAS as disciplinas, assuntos e subassuntos exatamente como aparecem. Não resuma, não agrupe, não acrescente.
 - Nunca inclua tópicos ausentes do documento. Se algo estiver ilegível ou ambíguo, registre em "warnings".
 - "excerpt": copie um trecho literal curto (até 160 caracteres) do documento onde o item aparece.
@@ -40,6 +42,7 @@ const toNode = (n: { title: string; page: number | null; excerpt: string | null 
 export function analysisToDraft(a: Analysis): Draft {
   return {
     ...a,
+    exam: { ...a.exam, examDate: isoDate(a.exam.examDate) }, // a IA pode devolver "14/06/2026": o campo de data só aceita ISO
     subjects: a.subjects.map((s) => ({
       ...toNode(s, s.topics.map((t) => toNode(t, t.subtopics.map((st) => toNode(st))))),
       weight: s.weight,
@@ -127,6 +130,10 @@ export async function processVersion(versionId: string) {
       draft = parseHeuristic(ex.pages);
       method = "heuristic";
     }
+    draft = fillWeights(draft, fullText); // peso e nº de questões da tabela de provas, quando o documento tem
+    // Sem conteúdo programático não há o que estudar: erro claro em vez de uma revisão vazia ou inventada.
+    if (!draft.subjects.length)
+      throw new Error(draft.warnings.find((w) => /conte[úu]do program[áa]tico/i.test(w)) ?? "Nenhuma disciplina do conteúdo programático foi encontrada no documento.");
     // Sem texto extraído (PDF digitalizado lido pela IA) não há como validar literalmente.
     if (fullText.replace(/\s/g, "").length > 200) draft = validateAgainstText(draft, fullText, ex.pages.length > 1);
     else draft.warnings.push("Documento digitalizado: os trechos citados não puderam ser conferidos automaticamente com o texto.");
@@ -206,6 +213,11 @@ export async function confirmVersion(userId: string, versionId: string, draft: D
     await t.query(`UPDATE edital_versions SET status='confirmed', confirmed_at=now(), analysis=$2 WHERE id=$1`, [versionId, JSON.stringify(draft)]);
     // Retificação: itens pendentes de assuntos removidos saem do plano; o plano é regenerado.
     await t.query(`DELETE FROM plan_items WHERE project_id=$1 AND status='pending' AND NOT manual`, [v.project_id]);
-    await t.query(`UPDATE study_projects SET plan_generated_on=NULL WHERE id=$1`, [v.project_id]);
+    // A data da prova confirmada na revisão passa a valer para o projeto (o plano e a reta final dependem dela).
+    // Data já passada (edital antigo) não sobrescreve: zeraria o plano.
+    await t.query(
+      `UPDATE study_projects SET plan_generated_on=NULL, exam_date = CASE WHEN $2::date >= CURRENT_DATE THEN $2::date ELSE exam_date END WHERE id=$1`,
+      [v.project_id, draft.exam.examDate ?? null],
+    );
   });
 }

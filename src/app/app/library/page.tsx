@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { after } from "next/server";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { ActionForm } from "@/components/action-form";
 import { MATCH, MaterialList, type MaterialRow } from "@/components/materials";
 import { NodeSelect } from "@/components/node-select";
@@ -6,6 +8,7 @@ import { Button, Card, Field, inputCls, Notice, PageHeader } from "@/components/
 import { researchMaterials } from "@/lib/actions/study";
 import { q } from "@/lib/db";
 import { nodeOptions, requireProject } from "@/lib/project";
+import { researchProgress, researchProject } from "@/lib/research";
 
 export const metadata = { title: "Biblioteca" };
 
@@ -14,7 +17,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
   const f = await searchParams;
   const nodeId = f.node && /^[0-9a-f-]{36}$/.test(f.node) ? f.node : null;
   const level = f.level && f.level in MATCH ? f.level : null;
-  const [nodes, items] = await Promise.all([
+  const [nodes, items, progress] = await Promise.all([
     nodeOptions(user.id, project.id),
     q<MaterialRow & { node_id: string; subject: string }>(
       `SELECT m.*, n.title node_title, coalesce(p.title, n.title) subject FROM materials m JOIN syllabus_nodes n ON n.id=m.node_id LEFT JOIN syllabus_nodes p ON p.id=n.parent_id
@@ -23,7 +26,13 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
        ORDER BY coalesce(p.position, n.position), n.position, m.kind LIKE 'Legisla%' DESC, m.match_level='exact' DESC, m.match_score DESC LIMIT 300`,
       [user.id, project.id, nodeId, level],
     ),
+    researchProgress(project.id),
   ]);
+  const pending = progress.total - progress.done;
+  // Retoma se o servidor reiniciou no meio (ou depois da pausa, se faltou internet).
+  const starting = pending > 0 && !progress.running && !progress.coolingDown;
+  if (starting) after(() => researchProject(user.id, project.id));
+  const searching = progress.running || starting;
   const groups = Object.entries(Object.groupBy(items, (m) => (m.subject !== m.node_title ? `${m.subject} › ${m.node_title}` : m.subject)));
   const selected = nodes.find((n) => n.id === nodeId);
 
@@ -34,6 +43,18 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
         A legislação vem do texto oficial atualizado publicado pela Câmara dos Deputados (LegIn); textos de lei são de domínio público (Lei 9.610/98, art. 8º, IV). Os demais materiais vêm de APIs públicas (Wikipédia{process.env.BRAVE_SEARCH_API_KEY ? " e Brave Search" : ""}): nada é copiado de sites pagos ou protegidos, de terceiros guardamos só o link e o resumo.
         Materiais sem relação com o item do edital são descartados.
       </Notice>
+
+      {pending > 0 &&
+        (searching ? (
+          <Notice tone="neutral">
+            <AutoRefresh ms={5000} />
+            Pesquisando materiais automaticamente para todo o conteúdo programático: {progress.done} de {progress.total} assuntos prontos. Pode sair desta página, a pesquisa continua.
+          </Notice>
+        ) : (
+          <Notice tone="warn">
+            {pending} {pending === 1 ? "assunto ainda não foi pesquisado" : "assuntos ainda não foram pesquisados"} (as fontes não responderam). Uma nova tentativa começa sozinha em alguns minutos quando você voltar a esta página.
+          </Notice>
+        ))}
 
       <Card>
         <form className="grid gap-3 sm:grid-cols-[1fr_220px_auto] sm:items-end">
@@ -56,7 +77,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
         </form>
         {selected?.kind === "topic" && (
           <div className="mt-4 border-t pt-4">
-            <ActionForm action={researchMaterials} submit={`Pesquisar materiais para "${selected.title}"`} variant="secondary">
+            <ActionForm action={researchMaterials} submit={`Pesquisar de novo "${selected.title}"`} variant="secondary">
               <input type="hidden" name="nodeId" value={selected.id} />
             </ActionForm>
           </div>
@@ -65,7 +86,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
 
       {!groups.length ? (
         <Card className="text-sm text-muted">
-          Nenhum material ainda. Escolha um assunto acima e pesquise, ou abra o assunto no <Link href={`/app/projects/${project.id}`} className="underline">projeto</Link>.
+          Nenhum material ainda. A pesquisa começa sozinha quando você confirma o edital do <Link href={`/app/projects/${project.id}`} className="underline">projeto</Link>.
         </Card>
       ) : (
         groups.map(([g, list]) => (

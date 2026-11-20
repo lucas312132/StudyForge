@@ -36,9 +36,9 @@ export default async function StudyRoom() {
         ) : (
           <ul className="divide-y">
             {items.map((i) => (
-              <li key={i.id} className="flex items-center gap-3 py-2 text-sm">
+              <li key={i.id} className="flex items-center gap-3 text-sm">
                 <Badge tone={i.status === "done" ? "good" : "accent"}>{KIND_LABEL[i.kind]}</Badge>
-                <Link href={hrefFor(i.kind, i.node_id)} className={i.status === "done" ? "flex-1 text-muted line-through" : "flex-1 hover:underline"}>
+                <Link href={hrefFor(i.kind, i.node_id)} className={i.status === "done" ? "flex-1 py-2.5 text-muted line-through" : "flex-1 py-2.5 hover:underline"}>
                   {i.title ?? (i.kind === "review" ? "Revisões espaçadas" : "Simulado")}
                 </Link>
                 <span className="text-muted">{i.minutes} min</span>

@@ -90,23 +90,26 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       <Link
         href="/app/session"
-        className="group relative block overflow-hidden rounded-2xl bg-accent p-6 text-accent-fg shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+        className="group flex items-center gap-6 rounded-2xl bg-accent p-6 text-accent-fg shadow-[0_8px_24px_-12px] shadow-accent/60 transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 active:translate-y-0"
       >
-        <div className="text-xs font-medium uppercase tracking-wide opacity-80">Sessão de estudo · ~10 min</div>
-        <div className="mt-1 text-2xl font-semibold">Começar agora</div>
-        <p className="mt-1 max-w-xl text-sm opacity-90">
-          Regra rápida, questões do assunto da vez{ov.dueReviews > 0 ? `, ${ov.dueReviews} revisões vencidas` : ""} e os erros para refazer — num fluxo só, com correção na hora.
-        </p>
-        <span className="absolute right-6 top-1/2 -translate-y-1/2 text-4xl transition group-hover:translate-x-1" aria-hidden>
-          →
-        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-2xl font-semibold text-balance">
+            Começar sessão de estudo <span className="text-base font-normal opacity-80">· ~10 min</span>
+          </h2>
+          <p className="mt-1 max-w-xl text-sm text-pretty opacity-90">
+            Regra rápida, questões do assunto da vez{ov.dueReviews > 0 ? `, ${ov.dueReviews} revisões vencidas` : ""} e os erros para refazer, num fluxo só, com correção na hora.
+          </p>
+        </div>
+        <svg viewBox="0 0 24 24" aria-hidden className="size-8 shrink-0 transition-transform duration-200 ease-out group-hover:translate-x-1" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
       </Link>
 
       <Link href="/app/aprovacao" className="block rounded-2xl border bg-surface p-5 transition hover:border-accent">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-medium uppercase tracking-wide text-muted">Raio-X da aprovação</div>
-            <div className="mt-1 text-lg font-semibold">
+            <h2 className="text-sm text-muted">Raio-X da aprovação</h2>
+            <div className="mt-0.5 text-lg font-semibold">
               {ax.projected == null
                 ? "Responda questões para ver sua nota projetada"
                 : `Nota projetada ${Math.round(ax.projected * 100)}%${ax.cut != null ? ` · corte ${Math.round(ax.cut * 100)}%` : ""}`}
@@ -122,9 +125,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </Link>
 
       <Card className="border-accent/40 bg-accent-soft/40">
-        <div className="text-xs font-medium uppercase tracking-wide text-accent">O que preciso estudar agora?</div>
+        <h2 className="text-sm text-muted">Próximo passo</h2>
         {rec ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
+          <div className="mt-0.5 flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="text-lg font-semibold">{rec.title}</div>
               <div className="mt-1 text-sm text-muted">
@@ -136,7 +139,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </LinkButton>
           </div>
         ) : (
-          <div className="mt-2 text-sm text-muted">Tudo em dia. Bom trabalho!</div>
+          <div className="mt-0.5 text-lg font-semibold">Tudo em dia. Bom trabalho!</div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted">
           Tenho pouco tempo:
@@ -183,7 +186,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </Card>
         <Card>
           <h2 className="mb-3 font-medium">Pontos de atenção</h2>
-          {attention.length ? <ul className="space-y-2 text-sm">{attention.map((a, i) => <li key={i} className="border-l-2 border-warn/60 pl-2">{a}</li>)}</ul> : <p className="text-sm text-muted">Nada crítico no momento.</p>}
+          {attention.length ? <ul className="list-disc space-y-2 pl-5 text-sm marker:text-warn">{attention.map((a, i) => <li key={i}>{a}</li>)}</ul> : <p className="text-sm text-muted">Nada crítico no momento.</p>}
         </Card>
       </div>
 

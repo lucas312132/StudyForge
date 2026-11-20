@@ -7,16 +7,28 @@ const CYCLE = ["Edital", "Conteúdo", "Aula", "Questões", "Correção", "Revis�
 
 const PILLARS = [
   {
+    t: "Raio-X da aprovação",
+    d: "Sua nota projetada contra a nota de corte do edital, disciplina por disciplina, e os pontos mais baratos para subir. Na Cebraspe, com a regra de um erro anula um acerto.",
+  },
+  {
+    t: "Provas anteriores de verdade",
+    d: "Envie a prova e o gabarito oficial: cada item vira questão marcada como prova oficial, com fonte. Refaça a prova inteira cronometrada e compare com seu desempenho no resto.",
+  },
+  {
+    t: "Caderno de erros",
+    d: "Tudo o que você errou e ainda não acertou, com a resposta certa e a explicação. Refaça só os erros ou imprima para ler na véspera.",
+  },
+  {
     t: "O edital é a fonte da verdade",
     d: "Cada disciplina, assunto e subassunto guarda a página e o trecho original do edital. Nada entra no plano oficial sem correspondência identificável.",
   },
   {
     t: "Memória de longo prazo",
-    d: "Repetição espaçada com FSRS estima quando você está prestes a esquecer e agenda a revisão antes disso. Erros viram cartões automaticamente.",
+    d: "Repetição espaçada (FSRS) agenda a revisão antes de você esquecer. Perto da prova, a sessão entra em reta final: só revisão, erros e provas anteriores.",
   },
   {
-    t: "Lei seca e fontes oficiais",
-    d: "Cada assunto é ligado ao texto oficial atualizado da Constituição e das leis, recortado nos artigos que caem. Nada de resumo inventado: você estuda a fonte.",
+    t: "Sem questão inventada",
+    d: "Questão gerada pela plataforma nunca aparece como oficial, e toda fonte citada é verificável. Lei seca recortada nos artigos que caem.",
   },
 ];
 
@@ -41,14 +53,14 @@ export default async function Landing() {
       </header>
 
       <section className="py-20 text-center animate-in">
-        <p className="mb-4 text-sm text-accent">Aprendizagem adaptativa para provas e concursos</p>
-        <h1 className="mx-auto max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">Envie o edital. Receba uma jornada de estudo que se ajusta a você.</h1>
+        <p className="mb-4 text-sm text-accent">Para concursos públicos</p>
+        <h1 className="mx-auto max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">Saiba quanto falta para passar. E estude exatamente isso.</h1>
         <p className="mx-auto mt-5 max-w-2xl text-muted">
-          O StudyForge lê o edital, organiza o conteúdo programático, liga cada assunto à lei seca e a fontes abertas, testa sua memória e reorganiza o plano conforme seu desempenho real.
+          Envie o edital: o StudyForge monta o plano, mede sua nota projetada contra a nota de corte e cada sessão de estudo ataca o que mais pesa na sua aprovação.
         </p>
         <div className="mt-8 flex justify-center gap-3">
           <LinkButton href="/signup" className="h-10 px-5">
-            Começar agora
+            Começar grátis
           </LinkButton>
           <LinkButton href="/login" variant="secondary" className="h-10 px-5">
             Já tenho conta

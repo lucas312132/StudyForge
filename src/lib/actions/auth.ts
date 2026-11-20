@@ -3,10 +3,12 @@
 import { randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod/v4";
 import type { ActionState } from "@/components/action-form";
 import { endSession, hashPassword, sha256, startSession, verifyPassword } from "../auth";
 import { one, q, tx } from "../db";
+import { sendEmail } from "../email";
 import { rateLimit } from "../ratelimit";
 
 const ip = async () => (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "local";
@@ -19,7 +21,7 @@ const SignUp = z.object({
 });
 
 export async function signupAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  if (!rateLimit(`signup:${await ip()}`, 10, 10 * 60_000)) return { error: "Muitas tentativas. Aguarde alguns minutos." };
+  if (!(await rateLimit(`signup:${await ip()}`, 10, 10 * 60_000))) return { error: "Muitas tentativas. Aguarde alguns minutos." };
   const p = SignUp.safeParse(Object.fromEntries(fd));
   if (!p.success) return { error: p.error.issues[0].message };
   if (await one(`SELECT 1 FROM users WHERE email=$1`, [p.data.email])) return { error: "Já existe uma conta com este e-mail." };
@@ -36,7 +38,7 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
 export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
-  if (!rateLimit(`login:${await ip()}:${email}`, 8, 15 * 60_000)) return { error: "Muitas tentativas. Aguarde 15 minutos." };
+  if (!(await rateLimit(`login:${await ip()}:${email}`, 8, 15 * 60_000))) return { error: "Muitas tentativas. Aguarde 15 minutos." };
   const u = await one<{ id: string; password_hash: string }>(`SELECT id, password_hash FROM users WHERE email=$1`, [email]);
   if (!u || !(await verifyPassword(password, u.password_hash))) return { error: "E-mail ou senha incorretos." };
   await startSession(u.id);
@@ -49,15 +51,25 @@ export async function logoutAction() {
 }
 
 export async function forgotAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  if (!rateLimit(`forgot:${await ip()}`, 5, 15 * 60_000)) return { error: "Muitas solicitações. Aguarde alguns minutos." };
+  if (!(await rateLimit(`forgot:${await ip()}`, 5, 15 * 60_000))) return { error: "Muitas solicitações. Aguarde alguns minutos." };
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const u = await one<{ id: string }>(`SELECT id FROM users WHERE email=$1`, [email]);
   if (u) {
     const token = randomBytes(32).toString("base64url");
     await q(`INSERT INTO password_resets(token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '1 hour')`, [sha256(token), u.id]);
     const link = `${process.env.APP_URL || "http://localhost:3000"}/reset/${token}`;
-    // Sem provedor de e-mail configurado: modo desenvolvimento registra o link no log do servidor.
-    console.info(`[auth][modo desenvolvimento] link de redefinição de senha para ${email}: ${link}`);
+    // Envio depois da resposta: mesmo conteúdo e mesmo tempo com ou sem conta, não revela quais e-mails existem.
+    after(() => sendEmail(
+      email,
+      "Redefinição de senha · StudyForge",
+      `Recebemos um pedido para redefinir a sua senha.
+
+Abra este link em até 1 hora:
+${link}
+
+Se não foi você, ignore este e-mail: a senha continua a mesma.`,
+      ),
+    );
   }
   return { ok: "Se o e-mail estiver cadastrado, enviamos um link de redefinição (válido por 1 hora)." };
 }

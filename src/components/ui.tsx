@@ -69,7 +69,7 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
   );
 }
 
-export const inputBase = "h-9 rounded-lg border bg-surface px-3 text-sm outline-none focus:border-accent";
+export const inputBase = "h-9 rounded-lg border bg-surface px-3 text-sm focus:border-accent";
 export const inputCls = `${inputBase} w-full`;
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -124,7 +124,7 @@ export function SourceRef({ value }: { value: string }) {
       {url && (
         <>
           {text && " · "}
-          <a href={url} target="_blank" rel="noopener noreferrer" className="underline">
+          <a href={url} target="_blank" rel="noopener noreferrer" className="underline [overflow-wrap:anywhere]">
             {text ? "link" : url}
           </a>
         </>

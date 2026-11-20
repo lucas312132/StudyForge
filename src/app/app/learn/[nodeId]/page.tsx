@@ -58,7 +58,7 @@ export default async function LearnPage({ params }: { params: Promise<{ nodeId: 
           <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>
         </div>
         {node.source_excerpt && (
-          <p className="mt-2 border-l-2 pl-3 text-sm text-muted">
+          <p className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
             Consta no edital{node.source_page ? ` (p. ${node.source_page})` : ""}: “{node.source_excerpt}”
           </p>
         )}

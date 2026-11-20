@@ -21,6 +21,7 @@ export const AnalysisSchema = z.object({
     organizer: z.string().nullable().describe("Banca organizadora"),
     institution: z.string().nullable(),
     role: z.string().nullable().describe("Cargo(s), quando aplicável"),
+    examDate: z.string().nullable().describe("Data de aplicação da prova objetiva no formato AAAA-MM-DD, só se o documento informar"),
   }),
   subjects: z.array(SubjectSchema),
   criteria: z.array(z.string()).describe("Critérios de aprovação, eliminação e pontuação, citados do edital"),

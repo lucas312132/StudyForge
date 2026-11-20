@@ -33,12 +33,14 @@ export default async function ErrorsPage() {
       ) : (
         bySubject.map(([subject, items]) => (
           <Card key={subject} className="break-inside-avoid-page">
-            <h2 className="mb-3 font-medium">
-              {subject} <span className="text-sm font-normal text-muted">· {items!.length}</span>
-              <a href={`/app/session?modo=erros&materia=${items![0].subject_id}`} className="ml-2 text-sm font-normal text-accent underline print:hidden">
-                refazer
-              </a>
-            </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-medium">
+                {subject} <span className="text-sm font-normal text-muted">· {items!.length}</span>
+              </h2>
+              <LinkButton href={`/app/session?modo=erros&materia=${items![0].subject_id}`} variant="secondary" className="h-8 px-3 text-xs print:hidden">
+                Refazer {items!.length === 1 ? "este erro" : "estes erros"}
+              </LinkButton>
+            </div>
             <ol className="space-y-4">
               {items!.map((r) => (
                 <li key={r.id} className="break-inside-avoid border-t pt-3 text-sm first:border-0 first:pt-0">

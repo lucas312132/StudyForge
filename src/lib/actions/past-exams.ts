@@ -35,7 +35,7 @@ export async function previewPastExam(_: PreviewState, fd: FormData): Promise<Pr
   const user = await requireUser();
   const project = await getActiveProject(user.id);
   if (!project) return { error: "Escolha um projeto primeiro." };
-  if (!rateLimit(`past-exam:${user.id}`, 20, 60 * 60_000)) return { error: "Limite de importações por hora atingido." };
+  if (!(await rateLimit(`past-exam:${user.id}`, 20, 60 * 60_000))) return { error: "Limite de importações por hora atingido." };
   const [prova, gab] = [await readInput(fd, "prova"), await readInput(fd, "gabarito")];
   if (typeof prova !== "string") return prova;
   if (typeof gab !== "string") return gab;

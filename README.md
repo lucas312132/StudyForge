@@ -68,6 +68,16 @@ npm run lint
 
 As chaves só são lidas no servidor (Server Actions e módulos de `src/lib`); nada é exposto ao navegador.
 
+## Colocar no ar
+
+1. **Banco:** crie um Postgres gerenciado (Neon, Supabase, RDS…) e defina `DATABASE_URL`. As migrações rodam sozinhas na primeira requisição.
+2. **Imagem:** `docker build -t studyforge .` e rode com as variáveis de `.env.example`. Monte um volume persistente em `/data/uploads` (editais e provas enviados).
+3. **Saúde:** `GET /api/health` responde `{"ok":true}` (200) quando o app e o banco respondem, 503 se não.
+4. **E-mail:** `RESEND_API_KEY` + `EMAIL_FROM` (domínio verificado no Resend) para a redefinição de senha. Sem chave, o link vai para o log.
+5. **Limites anti-abuso** (login, cadastro, envios, IA por hora) ficam no banco, então valem com várias instâncias. O teto diário de IA por aluno é `AI_DAILY_TOKEN_LIMIT`.
+
+Hospedagem serverless (ex.: Vercel) não serve como está: os arquivos enviados vão para o disco local.
+
 ## Arquitetura
 
 - **Next.js 16 (App Router) + React 19 + TypeScript + Tailwind v4.** Páginas são Server Components; mutações são Server Actions validadas com zod.
@@ -128,7 +138,7 @@ As chaves só são lidas no servidor (Server Actions e módulos de `src/lib`); n
 ### Parciais / não implementadas
 
 - **Cadernos de questões nomeados:** não há. Favoritos + filtros salvos na URL cumprem o papel por enquanto.
-- **Envio de e-mail:** sem SMTP. O link de redefinição de senha aparece no log do servidor.
+- **Pagamento/assinatura:** não há. Exige conta num provedor (Stripe, Mercado Pago, Asaas…).
 - **Questões oficiais de provas anteriores:** o app não as busca nem gera (não há fonte aberta confiável e licenciada). Elas entram pelo cadastro manual ou pela importação da prova + gabarito oficial enviados pelo próprio aluno, sempre com fonte obrigatória.
 - **Provedores de IA:** a interface é única, mas só o adaptador da Anthropic está implementado.
 

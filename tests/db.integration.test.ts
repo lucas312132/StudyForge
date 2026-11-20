@@ -1,14 +1,15 @@
 import fs from "node:fs";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSession, hashPassword, sha256, userFromToken, verifyPassword } from "@/lib/auth";
 import { one, q } from "@/lib/db";
-import { confirmVersion } from "@/lib/edital/analyze";
+import { confirmVersion, processVersion } from "@/lib/edital/analyze";
 import { parseHeuristic } from "@/lib/edital/heuristic";
 import type { Draft } from "@/lib/edital/types";
 import { errorSession, pendingErrors } from "@/lib/learning/errors";
 import { regeneratePlan } from "@/lib/learning/planner";
 import { getNode, insertQuestions, recordAttempt } from "@/lib/learning/teaching";
 import { ownedProject } from "@/lib/project";
+import { researchProgress, researchProject } from "@/lib/research";
 
 // Banco Postgres embutido em memória (PGLITE_DIR=memory:// no vitest.config) com as migrações reais.
 const text = fs.readFileSync("tests/fixtures/edital-ficticio.txt", "utf8");
@@ -213,5 +214,69 @@ describe("sessão: tamanho e reta final", () => {
     const started = units.some((u) => u.status !== "not_started");
     const fin = await buildSession(alice, project, 10, undefined, true);
     if (started) for (const it of fin) if (it.type === "rule") expect(fresh.has(it.topic)).toBe(false);
+  });
+});
+
+describe("limite anti-abuso no banco", () => {
+  it("conta por chave, bloqueia acima do limite e reabre quando a janela vence", async () => {
+    const { rateLimit } = await import("@/lib/ratelimit");
+    expect(await rateLimit("t:a", 2, 60_000)).toBe(true);
+    expect(await rateLimit("t:a", 2, 60_000)).toBe(true);
+    expect(await rateLimit("t:a", 2, 60_000)).toBe(false);
+    expect(await rateLimit("t:b", 2, 60_000)).toBe(true); // outra chave, outra conta
+    await q(`UPDATE rate_limits SET reset_at = now() - interval '1 second' WHERE key='t:a'`);
+    expect(await rateLimit("t:a", 2, 60_000)).toBe(true);
+  });
+});
+
+describe("envio de documento sem conteúdo programático", () => {
+  it("retificação de cronograma vira erro claro, sem disciplinas", async () => {
+    const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Retificação') RETURNING id`, [alice]))!.id;
+    const v = (await one<{ id: string }>(
+      `INSERT INTO edital_versions(project_id, user_id, version, filename, mime, size_bytes, storage_path, sha256) VALUES ($1,$2,1,'r.txt','text/plain',1,'tests/fixtures/edital-retificacao-cronograma.txt','x') RETURNING id`,
+      [p, alice],
+    ))!.id;
+    await processVersion(v);
+    const r = await one<{ status: string; error: string; analysis: unknown }>(`SELECT status, error, analysis FROM edital_versions WHERE id=$1`, [v]);
+    expect(r).toMatchObject({ status: "error", analysis: null });
+    expect(r!.error).toMatch(/edital de abertura/);
+  });
+});
+
+describe("data da prova vinda do edital", () => {
+  it("data futura confirmada na revisão vai para o projeto; data passada não", async () => {
+    const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Data') RETURNING id`, [alice]))!.id;
+    const draft = (examDate: string) => ({ ...parseHeuristic([text]), exam: { ...parseHeuristic([text]).exam, examDate } });
+    const mk = async (n: number) =>
+      (await one<{ id: string }>(
+        `INSERT INTO edital_versions(project_id, user_id, version, filename, mime, size_bytes, storage_path, sha256, status) VALUES ($1,$2,$3,'e.txt','text/plain',1,'/dev/null','x','review') RETURNING id`,
+        [p, alice, n],
+      ))!.id;
+    await confirmVersion(alice, await mk(1), draft("2099-03-15"));
+    expect((await one<{ d: string }>(`SELECT exam_date::text d FROM study_projects WHERE id=$1`, [p]))!.d).toBe("2099-03-15");
+    await confirmVersion(alice, await mk(2), draft("2020-01-01"));
+    expect((await one<{ d: string }>(`SELECT exam_date::text d FROM study_projects WHERE id=$1`, [p]))!.d).toBe("2099-03-15");
+  });
+});
+
+describe("pesquisa automática de materiais", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sem internet não marca como pesquisado; com resposta (mesmo vazia) marca e conta o progresso", async () => {
+    const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Pesquisa') RETURNING id`, [alice]))!.id;
+    const subj = (await one<{ id: string }>(`INSERT INTO syllabus_nodes(project_id, user_id, kind, title) VALUES ($1,$2,'subject','Língua Portuguesa') RETURNING id`, [p, alice]))!.id;
+    await q(`INSERT INTO syllabus_nodes(project_id, user_id, parent_id, kind, title) VALUES ($1,$2,$3,'topic','Crase')`, [p, alice, subj]);
+    expect(await researchProgress(p)).toMatchObject({ total: 1, done: 0, running: false });
+
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("offline"))));
+    await researchProject(alice, p, true);
+    expect(await researchProgress(p)).toMatchObject({ done: 0, running: false, coolingDown: true });
+
+    // Pausa entre execuções vale para a biblioteca; o "force" (edital confirmado) passa por cima.
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ query: { search: [] } })));
+    await researchProject(alice, p);
+    expect((await researchProgress(p)).done).toBe(0);
+    await researchProject(alice, p, true);
+    expect((await researchProgress(p)).done).toBe(1);
   });
 });

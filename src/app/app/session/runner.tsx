@@ -204,8 +204,11 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
     const acc = stats.total ? Math.round((stats.right / stats.total) * 100) : null;
     return (
       <div className="anim-slide mx-auto max-w-xl space-y-5 rounded-2xl border bg-surface p-8 text-center">
-        <div className="text-sm uppercase tracking-wide text-muted">Sessão concluída</div>
-        <div className="text-4xl font-bold">{acc === null ? `${stats.cards} revisões` : `${acc}%`}</div>
+        <h2 className="text-xl font-semibold">Sessão concluída</h2>
+        <p className="text-4xl font-bold tabular-nums">
+          {acc === null ? `${stats.cards} revisões` : `${acc}%`}
+          {acc !== null && <span className="ml-2 text-base font-normal text-muted">de acerto</span>}
+        </p>
         <div className="grid grid-cols-3 gap-3 text-sm">
           <div className="rounded-lg bg-surface-2 p-3">
             <div className="text-lg font-semibold">
