@@ -10,7 +10,7 @@ import type { Draft } from "@/lib/edital/types";
 import { STATUS_LABEL, type Status } from "@/lib/learning/mastery";
 import { ownedProject } from "@/lib/project";
 
-export const metadata = { title: "Grade de disciplinas" };
+export const metadata = { title: "Edital verticalizado" };
 
 type Row = { id: string; parent_id: string | null; kind: string; title: string; weight: string | null; question_count: number | null; source_page: number | null; source_excerpt: string | null; status: Status | null; mastery: number | null; removed: boolean; materials: number };
 
@@ -42,7 +42,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
     <>
       <PageHeader
         title={project.name}
-        subtitle={[exam?.name, exam?.organizer && `Banca: ${exam.organizer}`, exam?.role && `Cargo: ${exam.role}`].filter(Boolean).join(" · ") || "Grade de disciplinas"}
+        subtitle={[exam?.name, exam?.organizer && `Banca: ${exam.organizer}`, exam?.role && `Cargo: ${exam.role}`].filter(Boolean).join(" · ") || "Edital verticalizado"}
         actions={
           <>
             <LinkButton href={`/app/projects/${id}/import`} variant="secondary">

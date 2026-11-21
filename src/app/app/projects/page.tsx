@@ -5,7 +5,7 @@ import { createProject } from "@/lib/actions/projects";
 import { requireUser } from "@/lib/auth";
 import { q } from "@/lib/db";
 
-export const metadata = { title: "Projetos" };
+export const metadata = { title: "Meus editais" };
 
 export default async function Projects() {
   const user = await requireUser();
@@ -18,7 +18,7 @@ export default async function Projects() {
   );
   return (
     <>
-      <PageHeader title="Meus projetos de estudo" subtitle="Um projeto por prova ou concurso. O edital enviado é a fonte de verdade do plano." />
+      <PageHeader title="Meus editais" subtitle="Um por concurso. Envie o PDF e o StudyForge monta o edital verticalizado; você confere antes de virar plano." />
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="space-y-3">
           {projects.length === 0 && <Card className="text-sm text-muted">Nenhum projeto ainda. Crie o primeiro ao lado.</Card>}

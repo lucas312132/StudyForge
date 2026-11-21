@@ -43,7 +43,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <>
         <h1 className="mb-6 text-2xl font-semibold tracking-tight">{`${greeting()}, ${first}`}</h1>
         <Empty title="Envie o edital para começar" action={<LinkButton href={`/app/projects/${project.id}/import`}>Importar edital</LinkButton>}>
-          O StudyForge extrai disciplinas, assuntos e pesos do edital. Você revisa e confirma, e o plano é montado a partir disso.
+          O StudyForge monta o edital verticalizado, com disciplinas, assuntos e pesos. Você revisa e confirma, e o plano é montado a partir disso.
         </Empty>
       </>
     );

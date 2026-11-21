@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "StudyForge AI", template: "%s · StudyForge AI" },
-  description: "Transforme o edital da sua prova em uma jornada de estudo adaptativa.",
+  description: "Envie o PDF do edital e receba o edital verticalizado, com pesos, plano de estudo e revisões.",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

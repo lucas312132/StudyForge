@@ -3,32 +3,32 @@ import { Logo } from "@/components/logo";
 import { LinkButton } from "@/components/ui";
 import { getUser } from "@/lib/auth";
 
-const CYCLE = ["Edital", "Conteúdo", "Aula", "Questões", "Correção", "Revisão", "Evolução"];
+const CYCLE = ["PDF do edital", "Edital verticalizado", "Você confere", "Plano de estudo", "Revisões"];
 
 const PILLARS = [
   {
-    t: "Raio-X da aprovação",
-    d: "Sua nota projetada contra a nota de corte do edital, disciplina por disciplina, e os pontos mais baratos para subir. Na Cebraspe, com a regra de um erro anula um acerto.",
+    t: "Do PDF ao edital verticalizado",
+    d: "Disciplinas, assuntos e subassuntos em lista, com peso e número de questões quando o edital informa. Acabou a tarde montando planilha.",
   },
   {
-    t: "Provas anteriores de verdade",
-    d: "Envie a prova e o gabarito oficial: cada item vira questão marcada como prova oficial, com fonte. Refaça a prova inteira cronometrada e compare com seu desempenho no resto.",
+    t: "Tudo com a página do edital",
+    d: "Cada assunto guarda a página e o trecho original. Você revisa a estrutura e confirma antes de ela virar plano.",
   },
   {
-    t: "Caderno de erros",
-    d: "Tudo o que você errou e ainda não acertou, com a resposta certa e a explicação. Refaça só os erros ou imprima para ler na véspera.",
+    t: "Saiu retificação?",
+    d: "Envie a nova versão. Os assuntos removidos ficam registrados e o seu histórico de estudo continua.",
   },
   {
-    t: "O edital é a fonte da verdade",
-    d: "Cada disciplina, assunto e subassunto guarda a página e o trecho original do edital. Nada entra no plano oficial sem correspondência identificável.",
+    t: "Status de cada assunto",
+    d: "Não iniciado, em aprendizado, em revisão, dominado ou precisando de reforço, com o domínio de cada disciplina.",
   },
   {
-    t: "Memória de longo prazo",
-    d: "Repetição espaçada (FSRS) agenda a revisão antes de você esquecer. Perto da prova, a sessão entra em reta final: só revisão, erros e provas anteriores.",
+    t: "Plano e revisões",
+    d: "O plano respeita sua rotina e a data da prova. A repetição espaçada (FSRS) agenda cada revisão antes de você esquecer.",
   },
   {
-    t: "Sem questão inventada",
-    d: "Questão gerada pela plataforma nunca aparece como oficial, e toda fonte citada é verificável. Lei seca recortada nos artigos que caem.",
+    t: "Complementa onde você já estuda",
+    d: "Continue fazendo questões na sua plataforma. Aqui ficam a organização do edital, o plano e a lei seca de fontes oficiais.",
   },
 ];
 
@@ -54,9 +54,9 @@ export default async function Landing() {
 
       <section className="py-20 text-center animate-in">
         <p className="mb-4 text-sm text-accent">Para concursos públicos</p>
-        <h1 className="mx-auto max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">Saiba quanto falta para passar. E estude exatamente isso.</h1>
+        <h1 className="mx-auto max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">Envie o PDF do edital. Receba o edital verticalizado.</h1>
         <p className="mx-auto mt-5 max-w-2xl text-muted">
-          Envie o edital: o StudyForge monta o plano, mede sua nota projetada contra a nota de corte e cada sessão de estudo ataca o que mais pesa na sua aprovação.
+          O StudyForge lê o edital e organiza cada disciplina e assunto com peso e página. Você confere, acompanha seu avanço e recebe um plano com revisões até a prova.
         </p>
         <div className="mt-8 flex justify-center gap-3">
           <LinkButton href="/signup" className="h-10 px-5">

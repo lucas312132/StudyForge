@@ -10,7 +10,7 @@ const ITEMS = [
   { href: "/app", label: "Painel" },
   { href: "/app/session", label: "Sessão de estudo" },
   { href: "/app/aprovacao", label: "Raio-X da aprovação", extra: true },
-  { href: "/app/projects", label: "Projetos e edital" },
+  { href: "/app/projects", label: "Edital verticalizado" },
   { href: "/app/plan", label: "Planejamento" },
   { href: "/app/study", label: "Sala de estudos", extra: true },
   { href: "/app/library", label: "Biblioteca" },
