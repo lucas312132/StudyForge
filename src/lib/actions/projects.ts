@@ -37,6 +37,7 @@ export async function createProject(_: ActionState, fd: FormData): Promise<Actio
   if (!p.success) return { error: p.error.issues[0].message };
   const r = await one<{ id: string }>(`INSERT INTO study_projects(user_id, name, exam_date) VALUES ($1,$2,$3) RETURNING id`, [user.id, p.data.name, p.data.exam_date]);
   await q(`UPDATE user_settings SET active_project_id=$2 WHERE user_id=$1`, [user.id, r!.id]);
+  revalidatePath("/app", "layout"); // a barra lateral (lista e projeto ativo) é montada de novo
   redirect(`/app/projects/${r!.id}/import`);
 }
 

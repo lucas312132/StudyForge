@@ -21,7 +21,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Projeto
           </label>
           <div className="flex gap-1">
-            <select id="proj" name="projectId" defaultValue={active?.id} className="h-8 min-w-0 flex-1 rounded-md border bg-surface px-2 text-sm">
+            {/* key: defaultValue só vale na criação; trocar de projeto recria o campo com o valor novo */}
+            <select key={active?.id} id="proj" name="projectId" defaultValue={active?.id} className="h-8 min-w-0 flex-1 rounded-md border bg-surface px-2 text-sm">
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
