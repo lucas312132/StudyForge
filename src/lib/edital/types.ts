@@ -48,11 +48,17 @@ export type DraftNode = {
 
 export type Draft = Omit<Analysis, "subjects"> & { subjects: DraftNode[] };
 
+export const TITLE_MAX = 2000;
+
 export const DraftNodeSchema: z.ZodType<DraftNode> = z.lazy(() =>
   z.object({
-    title: z.string().trim().min(1).max(400),
+    // Editais reais têm assuntos longos (ex.: lista de capítulos de uma lei); acima disso é um bloco de texto que precisa ser dividido.
+    title: z.string().trim().min(1, "Há um item sem nome.").max(TITLE_MAX, `Um item passa de ${TITLE_MAX} caracteres.`),
     page: z.number().int().nullable(),
-    excerpt: z.string().max(2000).nullable(),
+    excerpt: z
+      .string()
+      .nullable()
+      .transform((s) => s && s.slice(0, 2000)), // trecho de referência, não editável: corta em vez de impedir a confirmação
     flags: z.array(z.string().max(80)).max(10),
     weight: z.number().min(0).max(100).nullable().optional(),
     questionCount: z.number().int().min(0).max(1000).nullable().optional(),

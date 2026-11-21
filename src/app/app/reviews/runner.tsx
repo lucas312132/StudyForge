@@ -1,16 +1,16 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Badge, Button, Card as Box } from "@/components/ui";
+import { Badge, Button, Card as Box, cx, Progress } from "@/components/ui";
 import { reviewCard } from "@/lib/actions/study";
 
 export type Card = { id: string; front: string; back: string; origin: string; title: string; subject: string };
 
 const RATE = [
-  { k: "again", label: "Errei", hint: "volta hoje" },
-  { k: "hard", label: "Difícil", hint: "intervalo curto" },
-  { k: "good", label: "Bom", hint: "intervalo normal" },
-  { k: "easy", label: "Fácil", hint: "intervalo longo" },
+  { k: "again", label: "Errei", hint: "volta hoje", c: "border-bad/40 text-bad hover:bg-bad/10" },
+  { k: "hard", label: "Difícil", hint: "intervalo curto", c: "border-warn/40 text-warn hover:bg-warn/10" },
+  { k: "good", label: "Bom", hint: "intervalo normal", c: "border-accent bg-accent text-accent-fg hover:bg-accent/90" },
+  { k: "easy", label: "Fácil", hint: "intervalo longo", c: "border-good/40 text-good hover:bg-good/10" },
 ] as const;
 const ORIGIN: Record<string, string> = { error: "Do seu erro", ai: "Da aula (IA)", auto: "Da aula (fonte)", user: "Criado por você" };
 
@@ -26,7 +26,7 @@ export function ReviewRunner({ cards: initial }: { cards: Card[] }) {
 
   if (!c)
     return (
-      <Box className="text-center">
+      <Box className="rounded-3xl p-8 text-center">
         <div className="text-lg font-semibold">Sessão concluída: {cards.length} cartões revisados</div>
         <p className="mt-1 text-sm text-muted">Cada cartão foi reagendado conforme a sua lembrança.</p>
         {last && (
@@ -46,28 +46,29 @@ export function ReviewRunner({ cards: initial }: { cards: Card[] }) {
     });
 
   return (
-    <Box className="space-y-4">
+    <Box className="space-y-5 rounded-3xl p-6 sm:p-8">
+      <Progress value={i / cards.length} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <span>
           {i + 1} de {cards.length} · {c.subject !== c.title ? `${c.subject} › ${c.title}` : c.title}
         </span>
         <Badge tone={c.origin === "error" ? "bad" : "neutral"}>{ORIGIN[c.origin]}</Badge>
       </div>
-      <p className="whitespace-pre-line text-lg leading-relaxed">{c.front}</p>
+      <p key={c.id} className="anim-slide min-h-24 text-xl leading-relaxed whitespace-pre-line">{c.front}</p>
       {shown ? (
         <>
-          <div className="whitespace-pre-line rounded-lg bg-surface-2 p-3 leading-relaxed">{c.back}</div>
+          <div className="anim-flip rounded-2xl bg-surface-2 p-5 leading-relaxed whitespace-pre-line">{c.back}</div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {RATE.map((r) => (
-              <Button key={r.k} variant={r.k === "good" ? "primary" : "secondary"} disabled={pending} onClick={() => rate(r.k)} className="h-auto flex-col py-2">
+              <button key={r.k} disabled={pending} onClick={() => rate(r.k)} className={cx("flex flex-col items-center rounded-2xl border py-2.5 text-sm font-medium transition active:scale-[0.97] disabled:opacity-50", r.c)}>
                 <span>{r.label}</span>
                 <span className="text-[11px] font-normal opacity-70">{r.hint}</span>
-              </Button>
+              </button>
             ))}
           </div>
         </>
       ) : (
-        <Button onClick={() => setShown(true)} autoFocus>
+        <Button onClick={() => setShown(true)} autoFocus className="h-11 w-full sm:w-auto sm:px-8">
           Mostrar resposta
         </Button>
       )}

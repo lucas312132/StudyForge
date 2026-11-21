@@ -36,7 +36,7 @@ export default async function SimuladosPage() {
           {aiEnabled("QuestionAgent") ? "Se faltarem questões, a IA cria questões originais (identificadas como geradas por IA)." : "O simulado usa as questões do seu banco: as geradas da lei seca e das fontes, as das aulas e as que você cadastra."}
         </p>
         <ActionForm action={createSimuladoAction} submit="Começar simulado">
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Field label="Modo">
               <select name="mode" className={inputCls} defaultValue="full">
                 {Object.entries(MODE_LABEL).map(([k, v]) => (

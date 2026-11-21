@@ -21,7 +21,7 @@ export function PastExamImporter({ banca }: { banca: string | null }) {
     <div className="space-y-5">
       <Card>
         <form onSubmit={keep(previewAction)} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Field label="Prova (PDF, DOCX, TXT ou foto)" hint="Ou cole o texto abaixo.">
               <input type="file" name="provaFile" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className={inputCls} />
               <textarea name="provaText" rows={4} className={cx(inputCls, "mt-2 h-auto py-2")} placeholder={"1 Enunciado do item…\n2 …\nou QUESTÃO 1 … (A) … (B) …"} />
@@ -86,7 +86,7 @@ function Review({ items, nodes, banca }: { items: ImportItem[]; nodes: NodeOptio
             Confira enunciado, gabarito e assunto. Só são salvos os itens marcados.{problems > 0 && ` ${problems} item(ns) precisam de atenção (em amarelo).`}
           </p>
         </div>
-        <div className="grid gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <Field label="Banca">
             <input name="banca" required defaultValue={banca ?? ""} maxLength={100} className={inputCls} />
           </Field>

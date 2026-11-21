@@ -17,7 +17,7 @@ const DAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 /** Campos compartilhados entre onboarding e configurações. */
 export function SettingsFields({ s }: { s: SettingsRow }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Field label="Minutos de estudo por dia" hint="O plano nunca agenda mais do que isso.">
         <input name="daily_minutes" type="number" min={15} max={960} step={5} defaultValue={s.daily_minutes} className={inputCls} />
       </Field>

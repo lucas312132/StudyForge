@@ -40,7 +40,7 @@ export default async function ReportsPage() {
         <Stat label="Sequência" value={`${st} dia(s)`} hint={`Nível ${lv.level} · ${xp?.xp ?? 0} XP`} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="mb-3 font-medium">Acerto por semana</h2>
           {weeks.length ? <LineSeries data={weeks} x="wk" y="acc" unit="%" domain={[0, 100]} /> : <p className="text-sm text-muted">Responda questões para ver a evolução.</p>}
@@ -83,7 +83,7 @@ export default async function ReportsPage() {
         </div>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="mb-1 font-medium">Confiança × acerto (metacognição)</h2>
           <p className="mb-3 text-xs text-muted">Quanto você acerta quando diz que sabe. O ideal é a confiança acompanhar o acerto.</p>
@@ -142,7 +142,7 @@ export default async function ReportsPage() {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="mb-3 font-medium">Simulados</h2>
           {sims.length >= 2 ? <LineSeries data={sims} x="n" y="score" unit="%" domain={[0, 100]} /> : <p className="text-sm text-muted">{sims.length ? `Nota: ${sims[0].score}%. Faça outro para ver a evolução.` : "Nenhum simulado concluído."}</p>}
@@ -157,7 +157,7 @@ export default async function ReportsPage() {
             </div>
             <Progress value={lv.progress} />
           </div>
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {Object.entries(ACHIEVEMENTS).map(([code, a]) => {
               const got = ach.find((x) => x.code === code);
               return (

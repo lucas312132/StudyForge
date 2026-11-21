@@ -1,8 +1,9 @@
+import { ChevronDown, FileText, History, Settings2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { ConfirmButton } from "@/components/confirm-button";
-import { Badge, Card, Field, inputCls, LinkButton, PageHeader, Progress, STATUS_TONE } from "@/components/ui";
+import { Badge, Card, cx, EDITAL_STATUS, Empty, Field, Inset, inputCls, LinkButton, PageHeader, Progress, STATUS_TONE, TINTS as DOTS } from "@/components/ui";
 import { deleteProject, updateProject } from "@/lib/actions/projects";
 import { requireUser } from "@/lib/auth";
 import { one, q } from "@/lib/db";
@@ -37,6 +38,15 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const removed = rows.filter((r) => r.removed && r.kind !== "subtopic");
   const subjects = active.filter((r) => r.kind === "subject");
   const exam = confirmed?.analysis.exam;
+  const unitsOf = (s: Row) => {
+    const topics = active.filter((r) => r.parent_id === s.id);
+    return topics.length ? topics : [s];
+  };
+  const allUnits = subjects.flatMap(unitsOf);
+  const startedN = allUnits.filter((u) => (u.status ?? "not_started") !== "not_started").length;
+  const masteredN = allUnits.filter((u) => u.status === "mastered").length;
+  const avgAll = allUnits.length ? allUnits.reduce((a, u) => a + (u.mastery ?? 0), 0) / allUnits.length : 0;
+  const pending = versions.find((v) => v.status === "review" || v.status === "choose_role");
 
   return (
     <>
@@ -53,88 +63,143 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         }
       />
 
-      {versions.some((v) => v.status === "review") && (
-        <Card className="mb-4 flex items-center justify-between">
-          <span className="text-sm">Há uma análise de edital aguardando sua revisão.</span>
-          <LinkButton href={`/app/projects/${id}/review/${versions.find((v) => v.status === "review")!.id}`}>Revisar</LinkButton>
-        </Card>
+      {pending && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-warn/40 bg-warn/8 px-5 py-4">
+          <span className="text-sm">{pending.status === "choose_role" ? "O edital tem mais de um cargo: escolha o seu para terminar a análise." : "Há uma análise de edital aguardando sua revisão."}</span>
+          <LinkButton href={`/app/projects/${id}/review/${pending.id}`}>{pending.status === "choose_role" ? "Escolher cargo" : "Revisar"}</LinkButton>
+        </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-        <div className="space-y-4">
-          {subjects.length === 0 && <Card className="text-sm text-muted">Nenhuma disciplina confirmada ainda. Importe o edital e confirme a estrutura extraída.</Card>}
-          {subjects.map((s) => {
-            const topics = active.filter((r) => r.parent_id === s.id);
-            const units = topics.length ? topics : [s];
+      {subjects.length > 0 && (
+        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            { l: "Disciplinas", v: subjects.length, c: "text-accent-2" },
+            { l: "Assuntos", v: allUnits.length, c: "text-blue" },
+            { l: "Iniciados", v: startedN, sub: `${Math.round((startedN / allUnits.length) * 100)}% do edital`, c: "text-good" },
+            { l: "Domínio médio", v: `${Math.round(avgAll * 100)}%`, sub: `${masteredN} dominados`, c: "text-warn" },
+          ].map((x) => (
+            <div key={x.l} className="rounded-[20px] border bg-surface p-4">
+              <div className="text-xs text-muted">{x.l}</div>
+              <div className={cx("mt-1 text-2xl font-semibold tracking-tight tabular-nums", x.c)}>{x.v}</div>
+              {x.sub && <div className="text-[11px] text-muted">{x.sub}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-3">
+          {subjects.length === 0 && (
+            <Empty title="Nenhuma disciplina confirmada ainda" icon={<FileText className="size-5" />} action={<LinkButton href={`/app/projects/${id}/import`}>Importar edital</LinkButton>}>
+              Envie o PDF do edital e confirme a estrutura extraída. As disciplinas e os assuntos aparecem aqui, com a página de origem.
+            </Empty>
+          )}
+          {subjects.map((s, i) => {
+            const units = unitsOf(s);
             const avg = units.reduce((a, u) => a + (u.mastery ?? 0), 0) / units.length;
+            const started = units.filter((u) => (u.status ?? "not_started") !== "not_started").length;
             return (
-              <Card key={s.id}>
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
+              <details key={s.id} open className="group rounded-3xl border bg-surface">
+                <summary className="flex list-none items-center gap-4 p-5 [&::-webkit-details-marker]:hidden">
+                  <span className={cx("flex size-10 shrink-0 items-center justify-center rounded-xl text-sm font-semibold", DOTS[i % DOTS.length])} aria-hidden>
+                    {s.title.trim()[0]?.toUpperCase()}
+                  </span>
+                  <div className="min-w-0 flex-1">
                     <h2 className="font-medium">{s.title}</h2>
                     <div className="text-xs text-muted">
-                      {[s.weight && `Peso ${Number(s.weight)}`, s.question_count && `${s.question_count} questões`, s.source_page && `edital p. ${s.source_page}`].filter(Boolean).join(" · ") || "Peso não informado"}
+                      {[`${units.length} ${units.length === 1 ? "assunto" : "assuntos"}`, s.weight && `peso ${Number(s.weight)}`, s.question_count && `${s.question_count} questões`, s.source_page && `edital p. ${s.source_page}`].filter(Boolean).join(" · ")}
                     </div>
                   </div>
-                  <div className="w-40">
-                    <div className="mb-1 text-right text-xs text-muted">Domínio {Math.round(avg * 100)}%</div>
+                  <div className="hidden w-36 sm:block">
+                    <div className="mb-1 flex justify-between text-[11px] text-muted">
+                      <span>
+                        {started}/{units.length} iniciados
+                      </span>
+                      <span className="tabular-nums">{Math.round(avg * 100)}%</span>
+                    </div>
                     <Progress value={avg} />
                   </div>
-                </div>
-                <ul className="divide-y">
-                  {units.map((t) => (
-                    <li key={t.id} className="py-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Link href={`/app/learn/${t.id}`} className="min-w-0 flex-1 text-sm hover:text-accent" title={t.source_excerpt ?? undefined}>
-                          {t.title}
-                        </Link>
-                        <div className="flex items-center gap-2">
-                          {t.source_page && <span className="text-[11px] text-muted">p. {t.source_page}</span>}
-                          {t.materials > 0 && <Badge>{t.materials} materiais</Badge>}
-                          <Badge tone={STATUS_TONE[t.status ?? "not_started"]}>{STATUS_LABEL[t.status ?? "not_started"]}</Badge>
-                        </div>
-                      </div>
-                      {active
-                        .filter((r) => r.parent_id === t.id && t.kind === "topic")
-                        .map((st) => (
-                          <div key={st.id} className="mt-1 pl-4 text-xs text-muted">
-                            · {st.title}
+                  <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <ul className="mx-3 mb-3 space-y-1 rounded-2xl bg-surface-2 p-2">
+                  {units.map((t) => {
+                    const st = t.status ?? "not_started";
+                    const subs = t.kind === "topic" ? active.filter((r) => r.parent_id === t.id) : [];
+                    return (
+                      <li key={t.id} className="rounded-xl px-3 py-2.5 transition hover:bg-surface">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          <Link href={`/app/learn/${t.id}`} className="min-w-0 flex-1 text-sm hover:text-accent-2" title={t.source_excerpt ?? undefined}>
+                            {t.title}
+                          </Link>
+                          <div className="flex items-center gap-2">
+                            {t.source_page && <span className="text-[11px] text-muted tabular-nums">p. {t.source_page}</span>}
+                            {t.materials > 0 && (
+                              <Link href={`/app/library?node=${t.id}`} className="hover:opacity-80">
+                                <Badge tone="blue">{t.materials} materiais</Badge>
+                              </Link>
+                            )}
+                            <Badge tone={STATUS_TONE[st]}>{STATUS_LABEL[st]}</Badge>
                           </div>
-                        ))}
-                    </li>
-                  ))}
+                        </div>
+                        {subs.length > 0 && (
+                          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                            {subs.map((sub) => (
+                              <li key={sub.id} className="rounded-full border border-border/60 px-2 py-0.5 text-[11px] text-muted">
+                                {sub.title}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
-              </Card>
+              </details>
             );
           })}
           {removed.length > 0 && (
-            <Card>
-              <h2 className="mb-2 text-sm font-medium">Removidos por retificação (histórico preservado)</h2>
-              <ul className="space-y-1 text-sm text-muted line-through">{removed.map((r) => <li key={r.id}>{r.title}</li>)}</ul>
+            <Card className="rounded-3xl">
+              <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <History className="size-4 text-muted" aria-hidden /> Removidos por retificação (histórico preservado)
+              </h2>
+              <ul className="space-y-1 text-sm text-muted line-through">
+                {removed.map((r) => (
+                  <li key={r.id}>{r.title}</li>
+                ))}
+              </ul>
             </Card>
           )}
         </div>
 
-        <div className="space-y-4">
-          <Card>
-            <h2 className="mb-3 text-sm font-medium">Versões do edital</h2>
-            <ul className="space-y-2 text-sm">
-              {versions.map((v) => (
-                <li key={v.id}>
-                  <Link href={`/app/projects/${id}/review/${v.id}`} className="flex justify-between gap-2 hover:text-accent">
-                    <span className="truncate">
-                      v{v.version} · {v.filename}
-                    </span>
-                    <Badge tone={v.status === "confirmed" ? "good" : v.status === "error" ? "bad" : "neutral"}>{v.status}</Badge>
-                  </Link>
-                  <div className="text-xs text-muted">{v.created}</div>
-                </li>
-              ))}
-              {!versions.length && <li className="text-muted">Nenhum envio.</li>}
+        <aside className="space-y-4">
+          <Card className="rounded-3xl p-6">
+            <h2 className="mb-4 flex items-center gap-2 text-sm font-medium">
+              <FileText className="size-4 text-muted" aria-hidden /> Versões do edital
+            </h2>
+            <ul className="space-y-2">
+              {versions.map((v) => {
+                const st = EDITAL_STATUS[v.status];
+                return (
+                  <li key={v.id}>
+                    <Link href={`/app/projects/${id}/review/${v.id}`} className="block rounded-2xl bg-surface-2 p-3 transition hover:bg-border/40">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium">
+                          v{v.version} · {v.filename}
+                        </span>
+                        <Badge tone={st?.tone ?? "neutral"}>{st?.label ?? v.status}</Badge>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-muted">{v.created}</div>
+                    </Link>
+                  </li>
+                );
+              })}
+              {!versions.length && <li className="text-sm text-muted">Nenhum envio.</li>}
             </ul>
           </Card>
-          <Card>
-            <h2 className="mb-3 text-sm font-medium">Dados do projeto</h2>
+          <Card className="rounded-3xl p-6">
+            <h2 className="mb-4 flex items-center gap-2 text-sm font-medium">
+              <Settings2 className="size-4 text-muted" aria-hidden /> Dados do projeto
+            </h2>
             <ActionForm action={updateProject} submit="Salvar" variant="secondary">
               <input type="hidden" name="id" value={id} />
               <Field label="Nome">
@@ -145,14 +210,21 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               </Field>
             </ActionForm>
           </Card>
-          <form action={deleteProject}>
-            <input type="hidden" name="id" value={id} />
-            <ConfirmButton className="w-full" message="Excluir este projeto, o edital e todo o histórico de estudo? Esta ação não pode ser desfeita.">
-              Excluir projeto e todo o histórico
-            </ConfirmButton>
-          </form>
-        </div>
+          <Inset className="rounded-3xl border border-bad/25 p-5">
+            <h2 className="mb-1 flex items-center gap-2 text-sm font-medium text-bad">
+              <Trash2 className="size-4" aria-hidden /> Zona de risco
+            </h2>
+            <p className="mb-3 text-xs text-muted">Apaga o projeto, todas as versões do edital e o histórico de estudo dele.</p>
+            <form action={deleteProject}>
+              <input type="hidden" name="id" value={id} />
+              <ConfirmButton className="w-full" message="Excluir este projeto, o edital e todo o histórico de estudo? Esta ação não pode ser desfeita.">
+                Excluir projeto e todo o histórico
+              </ConfirmButton>
+            </form>
+          </Inset>
+        </aside>
       </div>
     </>
   );
 }
+

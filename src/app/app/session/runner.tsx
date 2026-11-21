@@ -179,7 +179,7 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
     );
   if (!items.length && errorsOnly)
     return (
-      <div className="mx-auto max-w-xl rounded-xl border bg-surface p-8 text-center">
+      <div className="mx-auto max-w-xl rounded-3xl border bg-surface p-8 text-center">
         <h2 className="text-lg font-semibold">Nenhum erro pendente</h2>
         <p className="mt-2 text-sm text-muted">Você já acertou de novo tudo o que tinha errado. Siga com a sessão normal.</p>
         <LinkButton href="/app/session" className="mt-4">
@@ -189,7 +189,7 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
     );
   if (!items.length)
     return (
-      <div className="mx-auto max-w-xl rounded-xl border bg-surface p-8 text-center">
+      <div className="mx-auto max-w-xl rounded-3xl border bg-surface p-8 text-center">
         <h2 className="text-lg font-semibold">Nada para a sessão agora</h2>
         <p className="mt-2 text-sm text-muted">Nenhum assunto tem questões ou exercícios disponíveis e não há revisões vencidas. Abra um assunto, pesquise materiais e gere a aula.</p>
         <LinkButton href="/app/projects" className="mt-4">
@@ -203,30 +203,30 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
   if (finished) {
     const acc = stats.total ? Math.round((stats.right / stats.total) * 100) : null;
     return (
-      <div className="anim-slide mx-auto max-w-xl space-y-5 rounded-2xl border bg-surface p-8 text-center">
+      <div className="anim-slide mx-auto max-w-xl space-y-5 rounded-3xl border bg-surface p-8 text-center">
         <h2 className="text-xl font-semibold">Sessão concluída</h2>
         <p className="text-4xl font-bold tabular-nums">
           {acc === null ? `${stats.cards} revisões` : `${acc}%`}
           {acc !== null && <span className="ml-2 text-base font-normal text-muted">de acerto</span>}
         </p>
         <div className="grid grid-cols-3 gap-3 text-sm">
-          <div className="rounded-lg bg-surface-2 p-3">
+          <div className="rounded-2xl bg-surface-2 p-4">
             <div className="text-lg font-semibold">
               {stats.right}/{stats.total}
             </div>
             <div className="text-muted">acertos</div>
           </div>
-          <div className="rounded-lg bg-surface-2 p-3">
+          <div className="rounded-2xl bg-surface-2 p-4">
             <div className="text-lg font-semibold">{stats.best}</div>
             <div className="text-muted">maior sequência</div>
           </div>
-          <div className="rounded-lg bg-surface-2 p-3">
+          <div className="rounded-2xl bg-surface-2 p-4">
             <div className="text-lg font-semibold">{xp === null ? "…" : `+${xp}`}</div>
             <div className="text-muted">XP ganho</div>
           </div>
         </div>
         {stats.tfRight + stats.tfWrong + stats.blank > 0 && (
-          <div className="rounded-lg border border-accent/40 bg-accent/5 p-3 text-sm">
+          <div className="rounded-2xl border border-accent/40 bg-accent/5 p-4 text-sm">
             <div className="font-semibold">
               Nota líquida no Certo/Errado: {stats.tfRight - stats.tfWrong} {stats.tfRight - stats.tfWrong === 1 || stats.tfRight - stats.tfWrong === -1 ? "ponto" : "pontos"}
             </div>
@@ -258,7 +258,7 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
 
   if (!item) return null;
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex items-center gap-3">
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
@@ -274,7 +274,7 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
         )}
       </div>
 
-      <div key={i} className="anim-slide relative rounded-2xl border bg-surface p-6 shadow-sm">
+      <div key={i} className="anim-slide relative rounded-3xl border bg-surface p-6 shadow-sm sm:p-8">
         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
           <span className="font-medium text-fg">{item.subject}</span>
           {item.topic !== item.subject && <span>› {item.topic}</span>}
@@ -314,14 +314,14 @@ export function SessionRunner({ subjectId, size = 10, errorsOnly = false }: { su
                     disabled={!!result || pending}
                     onClick={() => answer(value)}
                     className={cx(
-                      "flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition hover:-translate-y-0.5 hover:border-accent disabled:hover:translate-y-0",
+                      "flex items-start gap-3 rounded-2xl border bg-surface-2/60 px-4 py-3.5 text-left transition hover:-translate-y-0.5 hover:border-accent disabled:hover:translate-y-0",
                       isAnswer && "anim-glow border-good bg-good/10",
                       isWrongPick && "anim-shake border-bad bg-bad/10",
                       result && !isAnswer && !isWrongPick && "opacity-60",
                       pending && chosen === value && "border-accent",
                     )}
                   >
-                    <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md bg-surface-2 text-xs font-semibold">{LETTERS[idx]}</span>
+                    <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-2 text-xs font-semibold">{LETTERS[idx]}</span>
                     <span>{o}</span>
                   </button>
                 );

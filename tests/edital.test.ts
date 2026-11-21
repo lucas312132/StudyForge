@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fillWeights, isoDate, parseHeuristic } from "@/lib/edital/heuristic";
 import { sniff } from "@/lib/edital/extract";
 import { analysisToDraft, diffDrafts, fillMissingTopics, validateAgainstText } from "@/lib/edital/analyze";
+import { DraftNodeSchema, TITLE_MAX } from "@/lib/edital/types";
 
 const text = fs.readFileSync("tests/fixtures/edital-ficticio.txt", "utf8");
 
@@ -289,5 +290,21 @@ describe("resposta da IA com assuntos faltando (modelo menor)", () => {
     const node = (title: string, children: string[]): (typeof ai.subjects)[number] => ({ title, page: 1, excerpt: null, flags: [], weight: null, questionCount: null, children: children.map((c) => node(c, [])) });
     const rules = { ...ai, subjects: [node("LÍNGUA PORTUGUESA", ["Crase", "Regência"]), node("Língua Portuguesa", ["Semântica", "Estilística"])] };
     expect(fillMissingTopics(ai, rules).subjects[0].children).toEqual([]);
+  });
+});
+
+describe("DraftNodeSchema", () => {
+  const node = (title: string, excerpt: string | null = null) => ({ title, page: 3, excerpt, flags: [], children: [] });
+  it("aceita assunto longo de edital real (acima dos 400 caracteres antigos)", () => {
+    const longo = "Lei nº 8.112/1990: provimento, vacância, remoção, redistribuição e substituição; ".repeat(8);
+    expect(longo.length).toBeGreaterThan(400);
+    expect(DraftNodeSchema.safeParse(node(longo)).success).toBe(true);
+  });
+  it("corta o trecho de referência em vez de impedir a confirmação", () => {
+    const r = DraftNodeSchema.safeParse(node("Crase", "x".repeat(5000)));
+    expect(r.success && r.data.excerpt?.length).toBe(2000);
+  });
+  it("recusa bloco de texto acima do limite", () => {
+    expect(DraftNodeSchema.safeParse(node("a".repeat(TITLE_MAX + 1))).success).toBe(false);
   });
 });

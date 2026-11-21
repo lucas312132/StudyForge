@@ -56,7 +56,7 @@ export function DraftEditor({ versionId, initial, diff, method }: { versionId: s
         </Card>
       )}
 
-      <Card className="grid gap-3 sm:grid-cols-2">
+      <Card className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {(["name", "organizer", "institution", "role"] as const).map((k) => (
           <label key={k} className="text-sm">
             <span className="mb-1 block text-xs text-muted">{{ name: "Prova / concurso", organizer: "Banca", institution: "Instituição", role: "Cargo" }[k]}</span>

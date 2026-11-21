@@ -1,4 +1,5 @@
-import { Empty, LinkButton, PageHeader, Stat } from "@/components/ui";
+import { Repeat } from "lucide-react";
+import { DashboardCard, Empty, Inset, LinkButton, PageHeader, ProgressRing } from "@/components/ui";
 import { one, q } from "@/lib/db";
 import { requireProject } from "@/lib/project";
 import { ReviewRunner, type Card } from "./runner";
@@ -24,24 +25,46 @@ export default async function ReviewsPage() {
     ),
   ]);
 
+  const due = stats?.due ?? 0;
+  const doneToday = stats?.done_today ?? 0;
   return (
-    <div className="mx-auto max-w-2xl space-y-5 animate-in">
-      <PageHeader
-        title="Revisões espaçadas"
-        subtitle="Tente lembrar a resposta antes de virar o cartão. O algoritmo FSRS agenda a próxima revisão para pouco antes de você esquecer."
-      />
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Para hoje" value={stats?.due ?? 0} />
-        <Stat label="Feitas hoje" value={stats?.done_today ?? 0} />
-        <Stat label="Nas próximas 24 h" value={stats?.tomorrow ?? 0} hint={`${stats?.total ?? 0} cartões no total`} />
+    <>
+      <PageHeader title="Revisões espaçadas" subtitle="Tente lembrar a resposta antes de virar o cartão. O algoritmo FSRS agenda a próxima revisão para pouco antes de você esquecer." />
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          {cards.length ? (
+            <ReviewRunner cards={cards} />
+          ) : (
+            <Empty title="Nenhuma revisão pendente" icon={<Repeat className="size-5" />} action={<LinkButton href="/app">Voltar ao painel</LinkButton>}>
+              Cartões nascem das aulas, das questões que você erra e dos que você cria. Eles voltam aqui no momento certo.
+            </Empty>
+          )}
+        </div>
+        <aside className="space-y-4">
+          <DashboardCard title="Hoje">
+            <div className="flex justify-center">
+              <ProgressRing value={due + doneToday ? doneToday / (due + doneToday) : null} label={due + doneToday ? `${doneToday} de ${due + doneToday} revisados` : "Nada para revisar hoje"} tone="warn" />
+            </div>
+            <div className="mt-5 grid grid-cols-3 gap-2 text-center">
+              {[
+                { l: "Para hoje", v: due },
+                { l: "Feitas", v: doneToday },
+                { l: "Próx. 24 h", v: stats?.tomorrow ?? 0 },
+              ].map((x) => (
+                <Inset key={x.l} className="p-3">
+                  <div className="text-lg font-semibold tabular-nums">{x.v}</div>
+                  <div className="text-[11px] text-muted">{x.l}</div>
+                </Inset>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted">{stats?.total ?? 0} cartões no total neste projeto.</p>
+          </DashboardCard>
+          <Inset className="rounded-3xl p-5 text-xs leading-5 text-muted">
+            <div className="mb-1 text-sm font-medium text-fg">Como avaliar</div>
+            <b className="text-bad">Errei</b> traz o cartão de volta hoje. <b className="text-warn">Difícil</b> e <b className="text-fg">Bom</b> encurtam ou mantêm o intervalo. <b className="text-good">Fácil</b> espaça mais. Seja honesto: o agendamento depende disso.
+          </Inset>
+        </aside>
       </div>
-      {cards.length ? (
-        <ReviewRunner cards={cards} />
-      ) : (
-        <Empty title="Nenhuma revisão pendente" action={<LinkButton href="/app">Voltar ao painel</LinkButton>}>
-          Cartões nascem das aulas, das questões que você erra e dos que você cria. Eles voltam aqui no momento certo.
-        </Empty>
-      )}
-    </div>
+    </>
   );
 }

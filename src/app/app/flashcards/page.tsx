@@ -34,7 +34,7 @@ export default async function FlashcardsPage({ searchParams }: { searchParams: P
           <Field label="Assunto do edital">
             <NodeSelect options={nodes} topicsOnly required empty="Escolha…" />
           </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Frente (pergunta)">
               <textarea name="front" required maxLength={1000} className={`${inputCls} h-24 py-2`} />
             </Field>
@@ -55,7 +55,7 @@ export default async function FlashcardsPage({ searchParams }: { searchParams: P
       {!cards.length ? (
         <Empty title="Nenhum cartão ainda">Gere uma aula ou responda questões: os erros viram cartões automaticamente.</Empty>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {cards.map((c) => (
             <Card key={c.id} className="space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted">

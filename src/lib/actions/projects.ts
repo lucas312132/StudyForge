@@ -12,7 +12,7 @@ import { requireUser, sha256 } from "../auth";
 import { one, q } from "../db";
 import { confirmVersion, processVersion } from "../edital/analyze";
 import { MIME, sniff } from "../edital/extract";
-import { DraftNodeSchema, type Draft } from "../edital/types";
+import { DraftNodeSchema, TITLE_MAX, type Draft } from "../edital/types";
 import { regeneratePlan } from "../learning/planner";
 import { ownedProject } from "../project";
 import { rateLimit } from "../ratelimit";
@@ -137,11 +137,21 @@ const DraftInput = z.object({
   warnings: z.array(z.string()),
 });
 
+/** Erro de validação do rascunho dito em português e apontando o item, para o usuário achar e corrigir no editor. */
+function draftError(draft: Draft, issue: { message: string; path: PropertyKey[] }) {
+  if (issue.path.at(-1) !== "title" || issue.path[0] !== "subjects") return issue.message;
+  let node: unknown = draft;
+  for (const k of issue.path.slice(0, -1)) node = (node as Record<PropertyKey, unknown>)?.[k];
+  const title = String((node as { title?: unknown })?.title ?? "").trim();
+  if (!title) return "Há um item sem nome. Preencha ou remova antes de confirmar.";
+  return `O item "${title.slice(0, 80)}…" tem ${title.length} caracteres (limite ${TITLE_MAX}). Divida-o em assuntos menores antes de confirmar.`;
+}
+
 /** Validação humana: o usuário confirma (ou corrige) a estrutura antes de ela virar plano. */
 export async function confirmEdital(versionId: string, draft: Draft): Promise<ActionState> {
   const user = await requireUser();
   const p = DraftInput.safeParse(draft);
-  if (!p.success) return { error: p.error.issues[0].message };
+  if (!p.success) return { error: draftError(draft, p.error.issues[0]) };
   let projectId: string;
   try {
     await confirmVersion(user.id, versionId, p.data as Draft);

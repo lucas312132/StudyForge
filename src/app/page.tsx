@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Logo } from "@/components/logo";
 import { PlayWhenVisible } from "@/components/play-when-visible";
+import { VerticalizeDemo } from "@/components/verticalize-demo";
 import { LinkButton } from "@/components/ui";
 import { getUser } from "@/lib/auth";
 
@@ -33,60 +34,6 @@ const PILLARS = [
     d: "Continue fazendo questões na sua plataforma. Aqui ficam a organização do edital, o plano e a lei seca de fontes oficiais.",
   },
 ];
-
-// Trecho literal do conteúdo programático de um edital (Língua Portuguesa, p. 28).
-const TOPICS = [
-  "Ortografia e acentuação.",
-  "Emprego do sinal indicativo de crase.",
-  "Compreensão e interpretação de textos de gêneros variados.",
-  "Pontuação.",
-  "Concordância nominal e concordância verbal.",
-  "Regência nominal e regência verbal.",
-];
-
-/** O que o produto faz, mostrado: cada assunto é marcado no texto corrido e vira uma linha do edital verticalizado. */
-function Verticalize() {
-  const i = (n: number) => ({ "--i": n }) as CSSProperties;
-  return (
-    <section className="mb-14" aria-label="Exemplo de edital verticalizado">
-      <div className="grid gap-3 text-left md:grid-cols-[1fr_1fr]">
-        <div className="rounded-xl border bg-surface p-5">
-          <div className="mb-3 text-xs font-medium text-muted">PDF do edital</div>
-          <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Anexo II · Conteúdo programático</p>
-          <p className="mt-2 text-sm leading-7">
-            <span className="font-semibold">LÍNGUA PORTUGUESA:</span>{" "}
-            {TOPICS.map((t, n) => (
-              <span key={t}>
-                <span className="vt-mark px-0.5" style={i(n)}>
-                  {t}
-                </span>{" "}
-              </span>
-            ))}
-            <span className="text-muted">Vozes do verbo. Correlação de tempos e modos verbais. Coordenação e subordinação…</span>
-          </p>
-        </div>
-        <div className="rounded-xl border bg-surface p-5">
-          <div className="mb-3 text-xs font-medium text-muted">Edital verticalizado</div>
-          <div className="flex items-baseline justify-between gap-3 border-b pb-2">
-            <span className="font-medium">Língua Portuguesa</span>
-            <span className="vt-count text-xs tabular-nums text-muted" style={{ "--n": TOPICS.length } as CSSProperties}>
-              {TOPICS.length} assuntos
-            </span>
-          </div>
-          <ul className="mt-1">
-            {TOPICS.map((t, n) => (
-              <li key={t} className="vt-row flex items-center gap-3 border-b border-border/60 py-2 text-sm last:border-0" style={i(n)}>
-                <span aria-hidden className="h-3.5 w-3.5 shrink-0 rounded-[4px] border-[1.5px] border-muted/50" />
-                <span className="min-w-0 flex-1">{t.replace(/\.$/, "")}</span>
-                <span className="shrink-0 text-xs tabular-nums text-muted">p. 28</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </section>
-  );
-}
 
 export default async function Landing() {
   const user = await getUser();
@@ -124,7 +71,7 @@ export default async function Landing() {
       </section>
 
       <PlayWhenVisible>
-        <Verticalize />
+        <VerticalizeDemo className="mb-14" />
 
         <section className="mb-20 flex flex-wrap items-center justify-center gap-2 text-sm" aria-label="Como funciona">
         {CYCLE.map((c, i) => (

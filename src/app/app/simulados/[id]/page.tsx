@@ -90,7 +90,7 @@ export default async function SimuladoPage({ params }: { params: Promise<{ id: s
         )}
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
           <h2 className="mb-3 font-medium">Por disciplina</h2>
           <ul className="space-y-3">
