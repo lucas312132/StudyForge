@@ -55,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[232px_1fr] print:block">
-      <aside className="sticky top-0 hidden h-screen border-r bg-surface px-3 py-4 lg:block print:hidden">
+      <aside className="sticky top-0 hidden h-screen overflow-y-auto border-r bg-surface px-3 py-4 lg:block print:hidden">
         <Link href="/app" className="mb-6 block px-1">
           <Logo small />
         </Link>
