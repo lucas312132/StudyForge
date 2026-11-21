@@ -349,6 +349,19 @@ describe("leitura do edital pelo Gemini", () => {
     expect(r).toMatchObject({ status: "review", method: "heuristic" });
     expect(r!.analysis.warnings.join(" ")).toMatch(/leitura por IA falhou \(Limite de uso do Gemini/);
   });
+
+  it("vários editais enviados de uma vez não furam o limite do mês", async () => {
+    env();
+    vi.stubGlobal("fetch", gemini([]));
+    await q(`DELETE FROM ai_usage WHERE user_id=$1 AND agent='EditalAnalyzer'`, [alice]);
+    await q(`INSERT INTO ai_usage(user_id, agent, model, input_tokens, output_tokens, cost_usd) VALUES ($1,'EditalAnalyzer','gemini-3.5-flash-lite',1,1,0)`, [alice]); // resta 1 leitura
+    const first = await version("Fila 1");
+    const second = await version("Fila 2");
+    await q(`UPDATE edital_versions SET created_at = now() - interval '1 minute' WHERE id=$1`, [first]);
+    await Promise.all([processVersion(first), processVersion(second)]);
+    const method = async (id: string) => (await one<{ method: string }>(`SELECT method FROM edital_versions WHERE id=$1`, [id]))!.method;
+    expect([await method(first), await method(second)]).toEqual(["ai", "heuristic"]);
+  });
 });
 
 describe("data da prova vinda do edital", () => {

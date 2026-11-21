@@ -100,7 +100,9 @@ export function analysisToDraft(a: Analysis): Draft {
  * disciplina com mais assuntos (trechos literais do texto), usa os dele.
  */
 export function fillMissingTopics(ai: Draft, rules: Draft): Draft {
-  const byTitle = new Map(rules.subjects.map((s) => [normalize(s.title), s]));
+  // Título repetido (a mesma disciplina em vários cargos): não dá para saber qual é a do cargo escolhido, então não copia.
+  const seen = Object.groupBy(rules.subjects, (s) => normalize(s.title));
+  const byTitle = new Map(Object.entries(seen).flatMap(([k, v]) => (v!.length === 1 ? [[k, v![0]] as const] : [])));
   return {
     ...ai,
     subjects: ai.subjects.map((s) => {
@@ -168,10 +170,13 @@ export async function currentTree(projectId: string): Promise<DraftNode[]> {
 
 // Plano de venda: cada usuário tem até 2 leituras de edital por IA por mês; depois, leitura automática sem IA.
 export const EDITAL_AI_PER_MONTH = Number(process.env.EDITAL_AI_PER_MONTH || 2); // mais alto só em teste
-export async function editalAiUsedThisMonth(userId: string) {
+/** Com `versionId`: conta também os editais enviados antes deste que ainda estão na fila (vários envios de uma vez não furam o limite). */
+export async function editalAiUsedThisMonth(userId: string, versionId: string | null = null) {
   const r = await one<{ n: number }>(
-    `SELECT count(*)::int n FROM ai_usage WHERE user_id=$1 AND agent='EditalAnalyzer' AND created_at >= date_trunc('month', now())`,
-    [userId],
+    `SELECT ((SELECT count(*) FROM ai_usage WHERE user_id=$1 AND agent='EditalAnalyzer' AND created_at >= date_trunc('month', now()))
+          + (SELECT count(*) FROM edital_versions e, edital_versions me WHERE me.id=$2 AND e.user_id=$1 AND e.id<>me.id
+               AND e.status IN ('uploaded','processing') AND e.created_at < me.created_at AND e.created_at > now() - interval '1 hour'))::int n`,
+    [userId, versionId],
   );
   return r?.n ?? 0;
 }
@@ -192,7 +197,7 @@ export async function processVersion(versionId: string) {
     let draft: Draft | null = null;
     let method: "ai" | "heuristic" = "ai";
     const aiOn = aiEnabled("EditalAnalyzer");
-    const aiLeft = aiOn && (await editalAiUsedThisMonth(v.user_id)) < EDITAL_AI_PER_MONTH;
+    const aiLeft = aiOn && (await editalAiUsedThisMonth(v.user_id, v.id)) < EDITAL_AI_PER_MONTH;
     let aiFailed: string | null = null;
     if (aiLeft) {
       try {

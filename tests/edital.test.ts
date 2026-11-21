@@ -284,4 +284,10 @@ describe("resposta da IA com assuntos faltando (modelo menor)", () => {
     expect(d.subjects[1].children.length).toBeGreaterThan(1);
     expect(d.subjects[2].children.map((c) => c.title)).toEqual(["a", "b"]);
   });
+
+  it("não copia quando a disciplina aparece em mais de um cargo (não dá para saber qual é a do cargo escolhido)", () => {
+    const node = (title: string, children: string[]): (typeof ai.subjects)[number] => ({ title, page: 1, excerpt: null, flags: [], weight: null, questionCount: null, children: children.map((c) => node(c, [])) });
+    const rules = { ...ai, subjects: [node("LÍNGUA PORTUGUESA", ["Crase", "Regência"]), node("Língua Portuguesa", ["Semântica", "Estilística"])] };
+    expect(fillMissingTopics(ai, rules).subjects[0].children).toEqual([]);
+  });
 });

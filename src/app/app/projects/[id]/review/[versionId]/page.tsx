@@ -74,7 +74,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
             Cargo: <span className="text-fg">{v.role}</span>
           </span>
           <Button variant="ghost" className="h-7 px-2 text-xs">
-            Trocar cargo
+            Trocar cargo{v.method === "ai" && " (usa 1 leitura por IA)"}
           </Button>
         </form>
       )}

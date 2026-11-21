@@ -270,10 +270,8 @@ export async function legalMaterials(item: Parameters<typeof legalRefsFor>[0]): 
   for (const c of legalRefsFor(item)) {
     try {
       const doc = await getLegalDoc(c);
-      if (!doc) {
-        errors.push(`${citationLabel(c)}: texto atualizado não encontrado na base oficial.`);
-        continue;
-      }
+      // Sem texto atualizado oficial é permanente: não conta como erro (erro faz o assunto ser pesquisado de novo para sempre).
+      if (!doc) continue;
       let body = c.arts ? sliceArticles(doc.text, c.arts[0], c.arts[1]) : doc.text;
       if (c.kind === "cf" && !c.arts) body = sliceArticles(doc.text, 1, 250);
       if (body.length < 100) body = doc.text;

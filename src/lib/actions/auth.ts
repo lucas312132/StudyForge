@@ -11,7 +11,8 @@ import { one, q, tx } from "../db";
 import { sendEmail } from "../email";
 import { rateLimit } from "../ratelimit";
 
-const ip = async () => (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "local";
+// O começo do x-forwarded-for é escrito pelo próprio cliente; o proxy da frente (Cloudflare, nginx) acrescenta o IP real no fim.
+const ip = async () => (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
 
 const SignUp = z.object({
   name: z.string().trim().min(2, "Informe seu nome").max(80),
