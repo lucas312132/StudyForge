@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SHOW_EXTRAS } from "@/lib/features";
 import { cx } from "./ui";
 
@@ -26,14 +26,32 @@ const ITEMS = [
 export function NavLinks() {
   const path = usePathname();
   const active = (h: string) => (h === "/app" ? path === "/app" : path.startsWith(h));
+  const nav = useRef<HTMLElement>(null);
+  // Posição do realce, medida no item ativo; até medir, o próprio item pinta o fundo.
+  const [mark, setMark] = useState<{ top: number; height: number; moved: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const a = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    // Menu escondido (offsetHeight 0, ex.: barra lateral no celular): o item ativo pinta o próprio fundo.
+    setMark((m) => (a?.offsetHeight ? { top: a.offsetTop, height: a.offsetHeight, moved: m != null } : null));
+  }, [path]);
   return (
-    <nav className="space-y-0.5" aria-label="Navegação principal">
+    <nav ref={nav} className="relative space-y-0.5" aria-label="Navegação principal">
+      {mark && (
+        <span
+          aria-hidden
+          className={cx("absolute inset-x-0 top-0 rounded-md bg-surface-2", mark.moved && "nav-indicator")}
+          style={{ transform: `translateY(${mark.top}px)`, height: mark.height }}
+        />
+      )}
       {ITEMS.map((i) => (
         <Link
           key={i.href}
           href={i.href}
           aria-current={active(i.href) ? "page" : undefined}
-          className={cx("block rounded-md px-2.5 py-1.5 text-sm transition", active(i.href) ? "bg-surface-2 font-medium text-fg" : "text-muted hover:bg-surface-2 hover:text-fg")}
+          className={cx(
+            "relative block rounded-md px-2.5 py-1.5 text-sm transition-colors",
+            active(i.href) ? cx("font-medium text-fg", !mark && "bg-surface-2") : "text-muted hover:bg-surface-2/60 hover:text-fg",
+          )}
         >
           {i.label}
         </Link>

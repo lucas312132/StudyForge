@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -9,7 +9,8 @@ const btn = {
   ghost: "text-muted hover:text-fg hover:bg-surface-2",
   danger: "text-bad hover:bg-bad/10 border border-bad/30",
 };
-const btnBase = "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 h-9 text-sm font-medium transition disabled:opacity-50 disabled:pointer-events-none";
+const btnBase =
+  "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 h-9 text-sm font-medium transition duration-150 active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none";
 
 export function Button({ variant = "primary", className, ...p }: ComponentProps<"button"> & { variant?: keyof typeof btn }) {
   return <button className={cx(btnBase, btn[variant], className)} {...p} />;
@@ -54,7 +55,7 @@ export function Progress({ value, className }: { value: number; className?: stri
   const v = Math.max(0, Math.min(1, value));
   return (
     <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-surface-2", className)} role="progressbar" aria-valuenow={Math.round(v * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${v * 100}%` }} />
+      <div className="progress-fill h-full rounded-full bg-accent" style={{ "--v": v } as CSSProperties} />
     </div>
   );
 }

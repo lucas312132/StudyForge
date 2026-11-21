@@ -116,6 +116,130 @@ summary,
   }
 }
 
+/* ---------- Movimento geral ---------- */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Troca de página no app (template.tsx): entrada curta, sem atrasar a leitura. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.page-in {
+  animation: page-in 0.22s var(--ease-out) both;
+}
+
+/* Barra de progresso: enche do zero até o valor na primeira pintura e desliza quando o valor muda. */
+.progress-fill {
+  transform: translateX(calc((var(--v) - 1) * 100%));
+  transition: transform 0.7s var(--ease-out);
+}
+@starting-style {
+  .progress-fill {
+    transform: translateX(-100%);
+  }
+}
+
+/* Realce do item ativo no menu: desliza até a página escolhida. */
+.nav-indicator {
+  transition:
+    transform 0.28s var(--ease-out),
+    height 0.28s var(--ease-out);
+}
+
+/* Leitura do edital: a página é escaneada enquanto o servidor trabalha. */
+@keyframes scan {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  12%,
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+}
+.scan-bar {
+  animation: scan 1.6s var(--ease-out) infinite;
+}
+
+/* ---------- Landing: o edital sendo verticalizado ----------
+   Cada assunto é marcado no texto corrido e, logo depois, aparece como linha do edital verticalizado.
+   --i é a posição do assunto; o estado final é o padrão (sem animação, tudo visível). */
+.vt-mark {
+  --hl: color-mix(in oklab, var(--accent) 24%, transparent);
+  background: linear-gradient(var(--hl), var(--hl)) no-repeat 0 0 / 100% 100%;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  border-radius: 3px;
+  animation: vt-mark 0.35s var(--ease-out) calc(0.7s + var(--i) * 0.32s) both;
+}
+@keyframes vt-mark {
+  from {
+    background-size: 0% 100%;
+  }
+}
+.vt-row {
+  animation: vt-row 0.45s var(--ease-out) calc(0.85s + var(--i) * 0.32s) both;
+}
+@keyframes vt-row {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+    transform: translateX(-10px);
+    filter: blur(3px);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.vt-count {
+  animation: page-in 0.4s var(--ease-out) calc(0.85s + var(--n) * 0.32s) both;
+}
+/* Fora da tela (celular): a demonstração espera aparecer para começar. */
+.vt-wait :is(.vt-mark, .vt-row, .vt-count, .cycle-step) {
+  animation-play-state: paused;
+}
+/* Etapas do ciclo: aparecem em sequência quando a demonstração termina. */
+.cycle-step {
+  animation: page-in 0.4s var(--ease-out) calc(2.6s + var(--i) * 0.08s) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in,
+  .vt-row,
+  .vt-count,
+  .cycle-step {
+    animation-name: fade-only;
+  }
+  .vt-mark {
+    animation: none;
+  }
+  .progress-fill,
+  .nav-indicator {
+    transition: none;
+  }
+  .scan-bar {
+    animation: scan-still 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes fade-only {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes scan-still {
+  from {
+    opacity: 0.35;
+  }
+}
+
 .prose-lesson p {
   line-height: 1.7;
   margin: 0.5rem 0;

@@ -24,7 +24,14 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
       {(v.status === "uploaded" || v.status === "processing") && (
         <Card className="flex items-center gap-3">
           <AutoRefresh />
-          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+          {/* Página do edital sendo escaneada */}
+          <svg width="28" height="36" viewBox="0 0 28 36" aria-hidden className="shrink-0 overflow-visible">
+            <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" className="fill-surface-2 stroke-border" strokeWidth="1.5" />
+            {[7, 12, 17, 22, 27].map((y, i) => (
+              <rect key={y} x="5" y={y} width={i % 2 ? 12 : 18} height="2" rx="1" className="fill-muted/40" />
+            ))}
+            <rect x="-2" y="2" width="32" height="2" rx="1" className="scan-bar fill-accent" />
+          </svg>
           <div>
             <div className="font-medium">Lendo e organizando o edital…</div>
             <div className="text-sm text-muted">Extração de texto, OCR quando necessário e identificação de disciplinas, assuntos, pesos e critérios. Isso pode levar alguns minutos.</div>
