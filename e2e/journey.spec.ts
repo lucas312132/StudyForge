@@ -36,7 +36,7 @@ test("ciclo completo edital → plano → questões → correção → revisão"
 
   // Painel com recomendação justificada
   await page.goto("/app");
-  await expect(page.getByText("O que preciso estudar agora?", { exact: false })).toBeVisible();
+  await expect(page.getByText("Próximo passo")).toBeVisible();
 
   // Plano respeita a meta diária (120 min padrão)
   await page.goto("/app/plan");
@@ -69,10 +69,14 @@ test("ciclo completo edital → plano → questões → correção → revisão"
   await expect(page.getByText(/Próxima revisão deste cartão/)).toBeVisible();
 
   // Isolamento: outro usuário não vê o projeto
+  await page.getByRole("button", { name: "Conta" }).click();
   await page.getByRole("button", { name: "Sair" }).click();
+  await page.waitForURL(/\/login|\/$/);
   await signup(page, `e2e-outro-${stamp}@studyforge.test`);
-  const r = await page.goto(projectUrl);
-  expect(r!.status()).toBe(404);
+  // Com loading.tsx o streaming já começou com 200 quando o notFound() acontece: vale o conteúdo, não o status.
+  await page.goto(projectUrl);
+  await expect(page.getByText("This page could not be found.")).toBeVisible();
+  await expect(page.getByText("Projeto E2E")).toHaveCount(0);
 });
 
 test("rotas protegidas exigem login", async ({ page }) => {
