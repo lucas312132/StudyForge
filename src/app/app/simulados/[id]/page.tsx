@@ -164,7 +164,7 @@ export default async function SimuladoPage({ params }: { params: Promise<{ id: s
           ))}
         </ol>
       </Card>
-      <Link href="/app/questions?status=wrong&mode=practice" className="text-sm text-accent hover:underline">
+      <Link href="/app/questions?status=wrong&mode=practice" className="text-sm text-accent-2 hover:underline">
         Refazer as questões que errei →
       </Link>
     </div>

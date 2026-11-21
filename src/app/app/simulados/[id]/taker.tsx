@@ -137,7 +137,7 @@ export function Taker({ simId, questions, deadline, startedAt }: { simId: string
           <div className="space-y-2 text-sm">
             <textarea className="min-h-28 w-full rounded-lg border bg-surface p-3" placeholder="Escreva sua resposta…" />
             <details>
-              <summary className="cursor-pointer text-accent">Comparar com a resposta-modelo e autoavaliar</summary>
+              <summary className="cursor-pointer text-accent-2">Comparar com a resposta-modelo e autoavaliar</summary>
               <p className="mt-2 whitespace-pre-line rounded-lg bg-surface-2 p-3">{q.answer}</p>
               <div className="mt-2 flex gap-2">
                 {["C", "E"].map((v) => (

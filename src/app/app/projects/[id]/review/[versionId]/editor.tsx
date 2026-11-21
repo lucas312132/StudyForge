@@ -89,13 +89,13 @@ export function DraftEditor({ versionId, initial, diff, method }: { versionId: s
                     {t.children.map((st, sti) => (
                       <NodeRow key={sti} node={st} level={2} onChange={(fn) => setNodes([si, ti, sti], fn)} />
                     ))}
-                    <button className="text-xs text-muted hover:text-accent" onClick={() => setNodes([si, ti], (n) => ({ ...n, children: [...n.children, blank()] }))}>
+                    <button className="text-xs text-muted hover:text-accent-2" onClick={() => setNodes([si, ti], (n) => ({ ...n, children: [...n.children, blank()] }))}>
                       + subassunto
                     </button>
                   </div>
                 </div>
               ))}
-              <button className="text-xs text-muted hover:text-accent" onClick={() => setNodes([si], (n) => ({ ...n, children: [...n.children, blank()] }))}>
+              <button className="text-xs text-muted hover:text-accent-2" onClick={() => setNodes([si], (n) => ({ ...n, children: [...n.children, blank()] }))}>
                 + assunto
               </button>
             </div>

@@ -66,7 +66,7 @@ export function UserMenu({ name, email, logout, theme }: { name: string; email: 
   const { open, setOpen, ref } = usePopover();
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Conta" className="flex size-11 items-center justify-center rounded-full bg-gradient-to-br from-accent to-accent-2 text-sm font-semibold text-accent-fg ring-2 ring-border transition active:scale-95">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Conta" className="flex size-11 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-fg ring-2 ring-border transition active:scale-95">
         {initials(name)}
       </button>
       {open && (

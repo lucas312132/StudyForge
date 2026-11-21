@@ -16,7 +16,7 @@ export default function ForgotPage() {
         </Field>
       </ActionForm>
       <p className="mt-4 text-xs text-muted">Modo desenvolvimento: sem provedor de e-mail configurado, o link aparece no log do servidor.</p>
-      <Link href="/login" className="mt-4 block text-center text-sm text-accent">
+      <Link href="/login" className="mt-4 block text-center text-sm text-accent-2">
         Voltar ao login
       </Link>
     </>

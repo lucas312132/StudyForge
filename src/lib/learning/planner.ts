@@ -63,7 +63,7 @@ export function buildPlan(p: PlanInput): PlanItem[] {
 
     // 1) Revisões espaçadas: no 1º dia, as vencidas; depois, reserva fixa para as que vencerão.
     const reviewMin = d === 0 ? Math.min(Math.ceil(p.dueReviews * 0.75), Math.round(p.dailyMinutes * 0.3)) : p.dueReviews || studied ? Math.round(p.dailyMinutes * 0.15) : 0;
-    if (reviewMin >= 5) push({ nodeId: null, kind: "review", minutes: reviewMin, reason: d === 0 ? `${p.dueReviews} revisões vencidas pelo FSRS — revisar agora evita o esquecimento.` : "Reserva para revisões espaçadas que vencem neste dia." });
+    if (reviewMin >= 5) push({ nodeId: null, kind: "review", minutes: reviewMin, reason: d === 0 ? `${p.dueReviews} revisões vencidas: revisar agora evita o esquecimento.` : "Reserva para revisões espaçadas que vencem neste dia." });
 
     // 2) Simulado semanal quando já há base estudada.
     if (studyDayIndex > 0 && studyDayIndex % 6 === 0 && studied >= 3 && budget >= 40) {

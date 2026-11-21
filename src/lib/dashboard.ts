@@ -13,7 +13,7 @@ export async function activitySeries(userId: string, projectId: string, days: nu
   return {
     current: current.map((r) => r.min),
     previous: previous.map((r) => r.min),
-    labels: current.map((r) => (days <= 7 ? "DSTQQSS"[r.dow] : r.d.slice(8, 10) + "/" + r.d.slice(5, 7))),
+    labels: current.map((r) => (days <= 7 ? ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][r.dow] : r.d.slice(8, 10) + "/" + r.d.slice(5, 7))),
     total: current.reduce((a, r) => a + r.min, 0),
     totalPrev: previous.reduce((a, r) => a + r.min, 0),
   };

@@ -21,7 +21,7 @@ export default function LoginPage() {
         <Link href="/forgot" className="text-muted hover:text-fg">
           Esqueci a senha
         </Link>
-        <Link href="/signup" className="text-accent">
+        <Link href="/signup" className="text-accent-2">
           Criar conta
         </Link>
       </div>

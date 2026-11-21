@@ -175,7 +175,7 @@ export default async function LearnPage({ params }: { params: Promise<{ nodeId: 
             </ActionForm>
           </Card>
           {aiEnabled("TeacherAgent.chat") && <TeacherChat nodeId={nodeId} initial={chat} />}
-          <Link href={`/app/questions?node=${nodeId}&mode=practice`} className="block text-sm text-accent">
+          <Link href={`/app/questions?node=${nodeId}&mode=practice`} className="block text-sm text-accent-2">
             Praticar mais questões deste assunto →
           </Link>
         </>

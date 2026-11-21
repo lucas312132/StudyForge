@@ -35,7 +35,7 @@ export function ActivityChart({ current, previous, labels, currentLabel, previou
   const [hover, setHover] = useState<number | null>(null);
   const focus = hover ?? current.reduce((best, v, i) => (v > current[best] ? i : best), 0);
   const series = [
-    { vals: previous, color: "var(--warn)", key: "prev" },
+    { vals: previous, color: "var(--muted)", key: "prev" },
     { vals: current, color: "var(--accent-2)", key: "cur" },
   ];
   const step = Math.max(1, Math.ceil(n / 7));
@@ -43,7 +43,15 @@ export function ActivityChart({ current, previous, labels, currentLabel, previou
   return (
     <div>
       <div
-        className="relative"
+        className="relative rounded-xl outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
+        tabIndex={0}
+        aria-label={`${currentLabel}: use as setas para ver cada dia`}
+        onBlur={() => setHover(null)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          setHover(Math.max(0, Math.min(n - 1, focus + (e.key === "ArrowRight" ? 1 : -1))));
+        }}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -79,6 +87,9 @@ export function ActivityChart({ current, previous, labels, currentLabel, previou
         >
           {fmtMin(current[focus])}
         </span>
+        <span className="sr-only" aria-live="polite">
+          {hover != null && `${labels[hover]}: ${fmtMin(current[hover])}; ${previousLabel.toLowerCase()}: ${fmtMin(previous[hover] ?? 0)}`}
+        </span>
       </div>
       <div className="mt-2 flex justify-between text-[11px] text-muted tabular-nums">
         {labels.map((l, i) => (
@@ -92,7 +103,7 @@ export function ActivityChart({ current, previous, labels, currentLabel, previou
           <span className="size-2 rounded-full bg-accent-2" /> {currentLabel}
         </span>
         <span className="flex items-center gap-2">
-          <span className="size-2 rounded-full bg-warn" /> {previousLabel}
+          <span className="size-2 rounded-full bg-muted" /> {previousLabel}
         </span>
       </div>
     </div>

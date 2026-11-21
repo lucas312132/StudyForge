@@ -96,7 +96,7 @@ export function QuestionRunner({ questions: initial, title = "Questões" }: { qu
           <textarea className="min-h-28 w-full rounded-lg border bg-surface p-3 text-sm" placeholder="Escreva sua resposta sem consultar o material…" disabled={!!result} />
           {!result && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-accent">Ver resposta-modelo e autoavaliar</summary>
+              <summary className="cursor-pointer text-accent-2">Ver resposta-modelo e autoavaliar</summary>
               <p className="mt-2 whitespace-pre-line rounded-lg bg-surface-2 p-3">{q.answer}</p>
               <div className="mt-2 flex gap-2">
                 <Button variant="secondary" disabled={pending} onClick={() => submit("C")}>

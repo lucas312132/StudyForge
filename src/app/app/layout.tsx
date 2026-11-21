@@ -66,6 +66,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen print:block">
+      <a href="#conteudo" className="sr-only z-50 rounded-full bg-accent px-4 py-2 text-sm font-medium text-accent-fg focus:not-sr-only focus:fixed focus:top-4 focus:left-4">
+        Pular para o conteúdo
+      </a>
       <header className="sticky top-0 z-40 flex h-[76px] items-center gap-3 bg-bg/85 px-4 backdrop-blur-md sm:px-6 print:hidden">
         <div className="flex items-center gap-3 lg:w-[232px]">
           <MobileNav top={top("proj-m")} footer={footer} />
@@ -115,7 +118,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </header>
       <div className="flex gap-6 px-4 pb-6 sm:px-6">
         <Sidebar collapsed={jar.get("sf_sidebar")?.value === "collapsed"} top={top("proj")} footer={footer} />
-        <main className="min-w-0 flex-1 pt-2">
+        <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 pt-2 outline-none">
           <div className="mx-auto w-full max-w-[1440px]">{children}</div>
         </main>
       </div>

@@ -24,7 +24,7 @@ export default function SignupPage() {
           <input type="checkbox" name="consent" required className="mt-1" />
           <span>
             Li e aceito a{" "}
-            <Link href="/privacy" className="text-accent underline" target="_blank">
+            <Link href="/privacy" className="text-accent-2 underline" target="_blank">
               política de privacidade
             </Link>{" "}
             (LGPD).
@@ -33,7 +33,7 @@ export default function SignupPage() {
       </ActionForm>
       <p className="mt-5 text-center text-sm text-muted">
         Já tem conta?{" "}
-        <Link href="/login" className="text-accent">
+        <Link href="/login" className="text-accent-2">
           Entrar
         </Link>
       </p>
