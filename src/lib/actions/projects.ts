@@ -94,6 +94,32 @@ export async function reprocessVersion(fd: FormData) {
   redirect(`/app/projects/${v.project_id}/review/${id}`);
 }
 
+/** Edital com vários cargos: grava o cargo escolhido (só um dos lidos do próprio edital) e lê o conteúdo dele. */
+export async function chooseRole(fd: FormData) {
+  const user = await requireUser();
+  const id = String(fd.get("versionId"));
+  const role = String(fd.get("role") ?? "");
+  const v = await one<{ project_id: string; roles: string[] | null }>(
+    `SELECT project_id, roles FROM edital_versions WHERE id=$1 AND user_id=$2 AND status IN ('choose_role','review','error')`,
+    [id, user.id],
+  );
+  if (!v || !v.roles?.includes(role)) return;
+  await q(`UPDATE edital_versions SET status='uploaded', role=$2 WHERE id=$1`, [id, role]);
+  after(() => processVersion(id));
+  redirect(`/app/projects/${v.project_id}/review/${id}`);
+}
+
+/** Volta para a escolha de cargo (escolheu errado). */
+export async function changeRole(fd: FormData) {
+  const user = await requireUser();
+  const id = String(fd.get("versionId"));
+  const v = await one<{ project_id: string }>(
+    `UPDATE edital_versions SET status='choose_role' WHERE id=$1 AND user_id=$2 AND status IN ('review','error') AND jsonb_array_length(coalesce(roles,'[]')) > 1 RETURNING project_id`,
+    [id, user.id],
+  );
+  if (v) redirect(`/app/projects/${v.project_id}/review/${id}`);
+}
+
 const DraftInput = z.object({
   exam: z.object({
     name: z.string().nullable(),

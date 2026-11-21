@@ -116,7 +116,7 @@ function geminiProvider(): Provider {
 const providers: Record<string, () => Provider> = { anthropic: anthropicProvider, gemini: geminiProvider };
 
 // Versão de teste (plano de venda): IA só na análise do edital. Para ligar outras partes: AI_AGENTS=EditalAnalyzer,QuestionAgent,...
-const AGENTS_ON = new Set((process.env.AI_AGENTS || "EditalAnalyzer").split(",").map((a) => a.trim()));
+const AGENTS_ON = new Set((process.env.AI_AGENTS || "EditalAnalyzer,EditalRoles").split(",").map((a) => a.trim()));
 export const AI_DAILY_TOKEN_LIMIT = Number(process.env.AI_DAILY_TOKEN_LIMIT || 150_000);
 
 /** Sem `agent`: há chave configurada. Com `agent`: e essa parte do app pode usar IA. */

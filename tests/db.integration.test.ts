@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSession, hashPassword, sha256, userFromToken, verifyPassword } from "@/lib/auth";
 import { one, q } from "@/lib/db";
-import { confirmVersion, processVersion } from "@/lib/edital/analyze";
+import { confirmVersion, editalAiUsedThisMonth, processVersion } from "@/lib/edital/analyze";
 import { parseHeuristic } from "@/lib/edital/heuristic";
 import type { Draft } from "@/lib/edital/types";
 import { errorSession, pendingErrors } from "@/lib/learning/errors";
@@ -285,22 +285,25 @@ describe("leitura do edital pelo Gemini", () => {
     ))!.id;
   };
   const env = () => (vi.stubEnv("AI_PROVIDER", "gemini"), vi.stubEnv("GEMINI_API_KEY", "chave-de-teste"));
+  const reply = (obj: unknown) =>
+    Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(obj) }] } }],
+      usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 },
+    });
+  const isRoles = (init: RequestInit) => /listar os cargos/.test(JSON.parse(init.body as string).systemInstruction.parts[0].text);
+  const gemini = (roles: string[]) => vi.fn(async (_url: string, init: RequestInit) => reply(isRoles(init) ? { roles } : analysis));
 
   it("envia o edital com schema JSON e grava a estrutura e o uso", async () => {
     env();
-    const api = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({
-        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(analysis) }] } }],
-        usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 },
-      }),
-    );
+    const api = gemini([]);
     vi.stubGlobal("fetch", api);
     const v = await version("Gemini ok");
     await processVersion(v);
     const r = await one<{ status: string; method: string; analysis: Draft }>(`SELECT status, method, analysis FROM edital_versions WHERE id=$1`, [v]);
     expect(r).toMatchObject({ status: "review", method: "ai" });
     expect(r!.analysis.subjects[0].title).toBe("Língua Portuguesa");
-    const [url, init] = api.mock.calls[0];
+    expect(api).toHaveBeenCalledTimes(2); // cargos (nenhum) e leitura
+    const [url, init] = api.mock.calls[1];
     expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
     expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("chave-de-teste");
     const body = JSON.parse(init.body as string);
@@ -315,9 +318,31 @@ describe("leitura do edital pelo Gemini", () => {
     expect(u).toEqual({ model: "gemini-3.5-flash-lite", input_tokens: 1000, output_tokens: 250 });
   });
 
+  it("edital com vários cargos: pede o cargo e lê só o conteúdo dele", async () => {
+    env();
+    const api = gemini(["Cargo 1: Analista – Área Judiciária", "Cargo 2: Técnico – Área Administrativa"]);
+    vi.stubGlobal("fetch", api);
+    const v = await version("Gemini cargos");
+    await processVersion(v);
+    const a = await one<{ status: string; roles: string[]; analysis: Draft | null }>(`SELECT status, roles, analysis FROM edital_versions WHERE id=$1`, [v]);
+    expect(a).toMatchObject({ status: "choose_role", roles: ["Cargo 1: Analista – Área Judiciária", "Cargo 2: Técnico – Área Administrativa"], analysis: null });
+    expect(api).toHaveBeenCalledTimes(1);
+    const before = await editalAiUsedThisMonth(alice);
+
+    await q(`UPDATE edital_versions SET status='uploaded', role='Cargo 2: Técnico – Área Administrativa' WHERE id=$1`, [v]); // o que chooseRole faz
+    await processVersion(v);
+    const r = await one<{ status: string; analysis: Draft }>(`SELECT status, analysis FROM edital_versions WHERE id=$1`, [v]);
+    expect(r!.status).toBe("review");
+    expect(r!.analysis.exam.role).toBe("Cargo 2: Técnico – Área Administrativa");
+    expect(api).toHaveBeenCalledTimes(2); // não lista os cargos de novo
+    expect(JSON.parse(api.mock.calls[1][1].body as string).contents[0].parts.at(-1).text).toMatch(/Cargo escolhido pelo candidato: "Cargo 2: Técnico/);
+    expect(await editalAiUsedThisMonth(alice)).toBe(before + 1); // listar cargos não gasta leitura do mês
+  });
+
   it("se o Gemini recusa (limite gratuito), lê sem IA e avisa", async () => {
     env();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("quota", { status: 429 })));
+    await q(`DELETE FROM ai_usage WHERE user_id=$1 AND agent='EditalAnalyzer'`, [alice]); // os testes acima gastaram as 2 leituras do mês
     const v = await version("Gemini 429");
     await processVersion(v);
     const r = await one<{ status: string; method: string; analysis: Draft }>(`SELECT status, method, analysis FROM edital_versions WHERE id=$1`, [v]);

@@ -52,4 +52,4 @@ export default async function Projects() {
   );
 }
 
-const STATUS: Record<string, string> = { uploaded: "Na fila", processing: "Analisando", review: "Aguardando revisão", confirmed: "Edital confirmado", error: "Erro na análise", superseded: "Substituído" };
+const STATUS: Record<string, string> = { uploaded: "Na fila", processing: "Analisando", choose_role: "Escolha o cargo", review: "Aguardando revisão", confirmed: "Edital confirmado", error: "Erro na análise", superseded: "Substituído" };

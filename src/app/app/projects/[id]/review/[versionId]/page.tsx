@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { Button, Card, LinkButton, Notice, PageHeader } from "@/components/ui";
-import { reprocessVersion } from "@/lib/actions/projects";
+import { Button, Card, inputCls, LinkButton, Notice, PageHeader } from "@/components/ui";
+import { changeRole, chooseRole, reprocessVersion } from "@/lib/actions/projects";
 import { requireUser } from "@/lib/auth";
 import { one } from "@/lib/db";
 import type { Draft } from "@/lib/edital/types";
@@ -12,8 +12,8 @@ export const metadata = { title: "Análise do edital" };
 export default async function ReviewPage({ params }: { params: Promise<{ id: string; versionId: string }> }) {
   const { id, versionId } = await params;
   const user = await requireUser();
-  const v = await one<{ id: string; version: number; filename: string; status: string; error: string | null; method: string | null; analysis: Draft | null; diff: { added: string[]; removed: string[]; kept: number } | null; ocr_used: boolean }>(
-    `SELECT id, version, filename, status, error, method, analysis, diff, ocr_used FROM edital_versions WHERE id=$1 AND project_id=$2 AND user_id=$3`,
+  const v = await one<{ id: string; version: number; filename: string; status: string; error: string | null; method: string | null; analysis: Draft | null; diff: { added: string[]; removed: string[]; kept: number } | null; ocr_used: boolean; roles: string[] | null; role: string | null }>(
+    `SELECT id, version, filename, status, error, method, analysis, diff, ocr_used, roles, role FROM edital_versions WHERE id=$1 AND project_id=$2 AND user_id=$3`,
     [versionId, id, user.id],
   );
   if (!v) notFound();
@@ -44,6 +44,39 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
             </LinkButton>
           </div>
         </Card>
+      )}
+      {v.status === "choose_role" && v.roles && (
+        <Card className="space-y-4">
+          <div>
+            <h2 className="font-medium">Para qual cargo você vai estudar?</h2>
+            <p className="text-sm text-muted">Este edital tem {v.roles.length} cargos com conteúdos diferentes. O edital verticalizado mostra só as disciplinas do seu.</p>
+          </div>
+          <form action={chooseRole} className="space-y-3">
+            <input type="hidden" name="versionId" value={v.id} />
+            <select name="role" required defaultValue={v.role ?? ""} className={inputCls} aria-label="Cargo">
+              <option value="" disabled>
+                Escolha o cargo
+              </option>
+              {v.roles.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            <Button>Montar o edital deste cargo</Button>
+          </form>
+        </Card>
+      )}
+      {(v.status === "review" || v.status === "error") && v.role && (v.roles?.length ?? 0) > 1 && (
+        <form action={changeRole} className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <input type="hidden" name="versionId" value={v.id} />
+          <span>
+            Cargo: <span className="text-fg">{v.role}</span>
+          </span>
+          <Button variant="ghost" className="h-7 px-2 text-xs">
+            Trocar cargo
+          </Button>
+        </form>
       )}
       {v.status === "review" && v.analysis && <DraftEditor versionId={v.id} initial={v.analysis} diff={v.diff} method={v.method ?? "heuristic"} />}
       {(v.status === "confirmed" || v.status === "superseded") && (

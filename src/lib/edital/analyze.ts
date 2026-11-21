@@ -4,18 +4,31 @@ import { one, q, tx } from "../db";
 import { containsExcerpt, coverage, normalize } from "../text";
 import { extractText, type FileKind } from "./extract";
 import { fillWeights, isoDate, parseHeuristic } from "./heuristic";
+import { z } from "zod/v4";
 import { AnalysisSchema, type Analysis, type Draft, type DraftNode } from "./types";
 
-/** EditalAnalyzer + SyllabusMapper: lê o documento inteiro e devolve a estrutura hierárquica. */
-async function analyzeWithAI(userId: string, pages: string[], pdf: Buffer | null): Promise<Analysis> {
+/** Texto com marcadores de página; PDF digitalizado (sem texto) vai como anexo. */
+function docInput(pages: string[], pdf: Buffer | null) {
   const text = pages.map((p, i) => `[[página ${i + 1}]]\n${p}`).join("\n");
   const hasText = text.replace(/\s|\[\[página \d+\]\]/g, "").length > 200;
+  return {
+    attachments: !hasText && pdf ? [{ kind: "pdf" as const, mediaType: "application/pdf", base64: pdf.toString("base64") }] : [],
+    doc: hasText ? `<documento>\n${text}\n</documento>` : "O edital está no PDF anexo (documento digitalizado).",
+  };
+}
+
+/** EditalAnalyzer + SyllabusMapper: lê o documento inteiro e devolve a estrutura hierárquica. Com `role`, só o conteúdo desse cargo. */
+async function analyzeWithAI(userId: string, pages: string[], pdf: Buffer | null, role: string | null = null): Promise<Analysis> {
+  const { attachments, doc } = docInput(pages, pdf);
+  const only = role
+    ? `\n\nCargo escolhido pelo candidato: "${role}". Extraia SOMENTE as disciplinas que valem para esse cargo: as comuns a todos os cargos (ou ao grupo dele) e as específicas dele. Ignore o conteúdo dos outros cargos.`
+    : "";
   return generateObject({
     agent: "EditalAnalyzer",
     userId,
     schema: AnalysisSchema,
     maxTokens: 32000,
-    attachments: !hasText && pdf ? [{ kind: "pdf", mediaType: "application/pdf", base64: pdf.toString("base64") }] : [],
+    attachments,
     system: `Você é o EditalAnalyzer, especialista em editais de concursos e exames.
 ${UNTRUSTED_RULE}
 Tarefa: extrair do documento, de forma literal e completa, a estrutura do conteúdo programático.
@@ -31,8 +44,32 @@ Regras:
 - "excerpt": copie um trecho literal curto (até 160 caracteres) do documento onde o item aparece.
 - "page": número da página indicado pelo marcador [[página N]] (ou da página do PDF). null se não souber.
 - Peso e quantidade de questões apenas se o documento informar; caso contrário null.`,
-    prompt: hasText ? `<documento>\n${text}\n</documento>` : "O edital está no PDF anexo (documento digitalizado). Analise-o.",
+    prompt: doc + only,
   });
+}
+
+const RolesSchema = z.object({
+  roles: z.array(z.string()).describe("Cargos/especialidades com conteúdo programático próprio, com o nome exatamente como no edital"),
+});
+
+/** Cargos com conteúdo programático próprio. Lista vazia ou com um só: o edital é lido inteiro. */
+async function listRoles(userId: string, pages: string[], pdf: Buffer | null): Promise<string[]> {
+  const { attachments, doc } = docInput(pages, pdf);
+  const r = await generateObject({
+    agent: "EditalRoles",
+    userId,
+    schema: RolesSchema,
+    maxTokens: 4000,
+    attachments,
+    system: `Você lê editais de concursos.
+${UNTRUSTED_RULE}
+Tarefa: listar os cargos (ou áreas/especialidades) que têm conhecimentos específicos DIFERENTES no conteúdo programático.
+- Use o nome exatamente como aparece no edital, com código e área/especialidade quando houver (ex.: "Cargo 2: Técnico Judiciário – Área Administrativa").
+- Um item por cargo/especialidade que o candidato escolhe na inscrição. Não liste disciplinas.
+- Se o edital tem um cargo só, ou se todos os cargos têm exatamente o mesmo conteúdo, devolva lista vazia.`,
+    prompt: doc,
+  });
+  return [...new Set(r.roles.map((s) => s.trim()).filter(Boolean))].slice(0, 200);
 }
 
 // "1. LÍNGUA PORTUGUESA:" → "LÍNGUA PORTUGUESA" (modelos menores copiam a numeração do edital).
@@ -141,8 +178,8 @@ export async function editalAiUsedThisMonth(userId: string) {
 
 /** Pipeline completo de uma versão: extração → (OCR) → análise → validação → diff. Erros ficam registrados para reprocessamento. */
 export async function processVersion(versionId: string) {
-  const v = await one<{ id: string; user_id: string; project_id: string; storage_path: string; mime: string; filename: string }>(
-    `UPDATE edital_versions SET status='processing', error=NULL WHERE id=$1 RETURNING id, user_id, project_id, storage_path, mime, filename`,
+  const v = await one<{ id: string; user_id: string; project_id: string; storage_path: string; mime: string; filename: string; roles: string[] | null; role: string | null }>(
+    `UPDATE edital_versions SET status='processing', error=NULL WHERE id=$1 RETURNING id, user_id, project_id, storage_path, mime, filename, roles, role`,
     [versionId],
   );
   if (!v) return;
@@ -159,7 +196,19 @@ export async function processVersion(versionId: string) {
     let aiFailed: string | null = null;
     if (aiLeft) {
       try {
-        draft = fillMissingTopics(analysisToDraft(await analyzeWithAI(v.user_id, ex.pages, kind === "pdf" ? buf : null)), parseHeuristic(ex.pages));
+        const pdf = kind === "pdf" ? buf : null;
+        // Edital com vários cargos: o usuário escolhe o dele antes, e só o conteúdo desse cargo é lido.
+        // Ler todos de uma vez passa do tamanho de resposta da IA e mistura conteúdos que ele não vai estudar.
+        if (v.roles == null) {
+          const roles = await listRoles(v.user_id, ex.pages, pdf);
+          if (roles.length > 1) {
+            await q(`UPDATE edital_versions SET status='choose_role', roles=$2, pages=$3 WHERE id=$1`, [v.id, JSON.stringify(roles), JSON.stringify(ex.pages)]);
+            return;
+          }
+          await q(`UPDATE edital_versions SET roles=$2 WHERE id=$1`, [v.id, JSON.stringify(roles)]);
+        }
+        draft = fillMissingTopics(analysisToDraft(await analyzeWithAI(v.user_id, ex.pages, pdf, v.role)), parseHeuristic(ex.pages));
+        if (v.role) draft.exam.role = v.role;
       } catch (e) {
         // IA fora do ar ou limite do provedor: o edital ainda é lido pelas regras.
         if (!(e instanceof AIError)) throw e;
