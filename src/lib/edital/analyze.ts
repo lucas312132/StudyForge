@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { aiEnabled, generateObject, UNTRUSTED_RULE } from "../ai/provider";
+import { AIError, aiEnabled, generateObject, UNTRUSTED_RULE } from "../ai/provider";
 import { one, q, tx } from "../db";
 import { containsExcerpt, coverage, normalize } from "../text";
 import { extractText, type FileKind } from "./extract";
@@ -23,6 +23,10 @@ Regras:
 - Use SOMENTE a seção de conteúdo programático (ou "objetos de avaliação"/"conhecimentos básicos e específicos"). Cronograma, retificações ("onde se lê/leia-se"), requisitos, vagas e demais regras do edital NÃO são disciplinas nem assuntos.
 - Se o documento não tiver essa seção (ex.: edital de retificação ou aviso), devolva "subjects" vazio e explique em "warnings".
 - Liste TODAS as disciplinas, assuntos e subassuntos exatamente como aparecem. Não resuma, não agrupe, não acrescente.
+- Cada assunto é um item separado. Conteúdo em texto corrido ("Ortografia. Acentuação gráfica. Crase.") ou em lista com ";" ou "-" vira um assunto por trecho. Nunca junte vários assuntos num item só.
+- Um título em CAIXA ALTA seguido de itens numerados a partir de 1 ("5. NOÇÕES DE DIREITO PENAL. 1. Infração penal…") é uma NOVA disciplina, mesmo que apareça logo depois de outra.
+- Itens numerados "1.1", "1.2"… são subassuntos do item "1".
+- "title": sem a numeração do edital, sem ":" ou "." no fim e sem travessão no início ("1. LÍNGUA PORTUGUESA:" vira "LÍNGUA PORTUGUESA"). O "excerpt" continua literal.
 - Nunca inclua tópicos ausentes do documento. Se algo estiver ilegível ou ambíguo, registre em "warnings".
 - "excerpt": copie um trecho literal curto (até 160 caracteres) do documento onde o item aparece.
 - "page": número da página indicado pelo marcador [[página N]] (ou da página do PDF). null se não souber.
@@ -31,8 +35,11 @@ Regras:
   });
 }
 
+// "1. LÍNGUA PORTUGUESA:" → "LÍNGUA PORTUGUESA" (modelos menores copiam a numeração do edital).
+const cleanTitle = (t: string) => t.trim().replace(/^[-–•]\s*/, "").replace(/^\d{1,2}(?:\.\d{1,2})*[.)]?\s+(?=\S)/, "").replace(/\s*[:.;]$/, "");
+
 const toNode = (n: { title: string; page: number | null; excerpt: string | null }, children: DraftNode[] = []): DraftNode => ({
-  title: n.title.trim(),
+  title: cleanTitle(n.title),
   page: n.page,
   excerpt: n.excerpt,
   flags: [],
@@ -48,6 +55,21 @@ export function analysisToDraft(a: Analysis): Draft {
       weight: s.weight,
       questionCount: s.questionCount,
     })),
+  };
+}
+
+/**
+ * A IA às vezes devolve a disciplina sem assuntos ou com tudo num item só. Se o leitor por regras achou a mesma
+ * disciplina com mais assuntos (trechos literais do texto), usa os dele.
+ */
+export function fillMissingTopics(ai: Draft, rules: Draft): Draft {
+  const byTitle = new Map(rules.subjects.map((s) => [normalize(s.title), s]));
+  return {
+    ...ai,
+    subjects: ai.subjects.map((s) => {
+      const r = byTitle.get(normalize(s.title));
+      return s.children.length <= 1 && r && r.children.length > s.children.length ? { ...s, children: r.children } : s;
+    }),
   };
 }
 
@@ -108,7 +130,7 @@ export async function currentTree(projectId: string): Promise<DraftNode[]> {
 }
 
 // Plano de venda: cada usuário tem até 2 leituras de edital por IA por mês; depois, leitura automática sem IA.
-export const EDITAL_AI_PER_MONTH = 2;
+export const EDITAL_AI_PER_MONTH = Number(process.env.EDITAL_AI_PER_MONTH || 2); // mais alto só em teste
 export async function editalAiUsedThisMonth(userId: string) {
   const r = await one<{ n: number }>(
     `SELECT count(*)::int n FROM ai_usage WHERE user_id=$1 AND agent='EditalAnalyzer' AND created_at >= date_trunc('month', now())`,
@@ -130,23 +152,33 @@ export async function processVersion(versionId: string) {
     const ex = await extractText(buf, kind);
     const fullText = ex.pages.join("\n");
 
-    let draft: Draft;
-    let method: "ai" | "heuristic";
+    let draft: Draft | null = null;
+    let method: "ai" | "heuristic" = "ai";
     const aiOn = aiEnabled("EditalAnalyzer");
     const aiLeft = aiOn && (await editalAiUsedThisMonth(v.user_id)) < EDITAL_AI_PER_MONTH;
+    let aiFailed: string | null = null;
     if (aiLeft) {
-      draft = analysisToDraft(await analyzeWithAI(v.user_id, ex.pages, kind === "pdf" ? buf : null));
-      method = "ai";
-    } else {
+      try {
+        draft = fillMissingTopics(analysisToDraft(await analyzeWithAI(v.user_id, ex.pages, kind === "pdf" ? buf : null)), parseHeuristic(ex.pages));
+      } catch (e) {
+        // IA fora do ar ou limite do provedor: o edital ainda é lido pelas regras.
+        if (!(e instanceof AIError)) throw e;
+        aiFailed = e.message;
+      }
+    }
+    if (!draft) {
       if (ex.scanned)
         throw new Error(
-          aiOn
-            ? `PDF digitalizado (sem camada de texto) só é lido pela IA, e as ${EDITAL_AI_PER_MONTH} leituras por IA deste mês já foram usadas. Envie o edital em PDF com texto ou imagens das páginas (OCR).`
-            : "PDF digitalizado (sem camada de texto). Configure ANTHROPIC_API_KEY para leitura por IA ou envie imagens das páginas (OCR).",
+          aiFailed
+            ? `PDF digitalizado (sem camada de texto) só é lido pela IA, e a IA falhou: ${aiFailed}`
+            : aiOn
+              ? `PDF digitalizado (sem camada de texto) só é lido pela IA, e as ${EDITAL_AI_PER_MONTH} leituras por IA deste mês já foram usadas. Envie o edital em PDF com texto ou imagens das páginas (OCR).`
+              : "PDF digitalizado (sem camada de texto). Configure a IA (ANTHROPIC_API_KEY ou GEMINI_API_KEY) ou envie imagens das páginas (OCR).",
         );
       draft = parseHeuristic(ex.pages);
       method = "heuristic";
-      if (aiOn) draft.warnings.push(`Você já usou as ${EDITAL_AI_PER_MONTH} leituras por IA deste mês, então este edital foi lido automaticamente, sem IA. Confira a estrutura com atenção.`);
+      if (aiFailed) draft.warnings.push(`A leitura por IA falhou (${aiFailed}), então este edital foi lido automaticamente, sem IA. Confira a estrutura com atenção.`);
+      else if (aiOn) draft.warnings.push(`Você já usou as ${EDITAL_AI_PER_MONTH} leituras por IA deste mês, então este edital foi lido automaticamente, sem IA. Confira a estrutura com atenção.`);
     }
     draft = fillWeights(draft, fullText); // peso e nº de questões da tabela de provas, quando o documento tem
     // Sem conteúdo programático não há o que estudar: erro claro em vez de uma revisão vazia ou inventada.

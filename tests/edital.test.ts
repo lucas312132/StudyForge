@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fillWeights, isoDate, parseHeuristic } from "@/lib/edital/heuristic";
 import { sniff } from "@/lib/edital/extract";
-import { diffDrafts, validateAgainstText } from "@/lib/edital/analyze";
+import { analysisToDraft, diffDrafts, fillMissingTopics, validateAgainstText } from "@/lib/edital/analyze";
 
 const text = fs.readFileSync("tests/fixtures/edital-ficticio.txt", "utf8");
 
@@ -214,5 +214,74 @@ describe("data da prova", () => {
     expect(isoDate("31/02/2026")).toBeNull();
     expect(isoDate("junho de 2026")).toBeNull();
     expect(isoDate(null)).toBeNull();
+  });
+});
+
+describe("edital real com anexo em número arábico (Marituba/PA, Anexo 01)", () => {
+  const pages = fs.readFileSync("tests/fixtures/edital-marituba-anexo1.txt", "utf8").split("\f");
+  const d = parseHeuristic(pages);
+  const titles = d.subjects.map((s) => s.title);
+  const topicsOf = (t: string) => d.subjects.find((s) => s.title === t)?.children.map((c) => c.title) ?? [];
+
+  it("acha a seção 'ANEXO 01 – CONTEÚDO PROGRAMÁTICO'", () => {
+    expect(d.warnings.join(" ")).not.toMatch(/não tem a seção/);
+  });
+
+  it("reconhece disciplinas numeradas, com ':' ou com '.'", () => {
+    expect(titles).toEqual([
+      "Língua Portuguesa",
+      "Matemática e Raciocínio Lógico",
+      "Informática",
+      "Legislação",
+      "Conhecimentos Específicos",
+      "Noções de Direito Constitucional",
+      "Noções de Direito Administrativo",
+      "Noções de Direito Penal",
+      "Noções de Direito Processual Penal",
+      "Conhecimentos Específicos",
+    ]);
+  });
+
+  it("o título do anexo repetido no topo da página não corta a disciplina nem entra nos assuntos", () => {
+    const adm = topicsOf("Noções de Direito Administrativo");
+    expect(adm).toContain("Fatos e atos administrativos: tipos de atos, ato nulo e anulável, vícios");
+    expect(adm).toContain("Processo administrativo (Lei nº 9.784/1999)");
+    for (const s of d.subjects) for (const c of s.children) expect(c.title).not.toMatch(/ANEXO|GUARDA CIVIL/);
+  });
+
+  it("separa assuntos sem numeração e tira o travessão da lista", () => {
+    expect(topicsOf("Língua Portuguesa")).toContain("Compreensão e Interpretação de Textos");
+    expect(topicsOf("Legislação")[0]).toMatch(/^Lei n° 036, de 06 de abril de 1998/);
+    expect(topicsOf("Conhecimentos Específicos").at(-1)).toMatch(/Estatuto da Pessoa com Deficiência .*alterações$/);
+  });
+
+  it("para no anexo seguinte (cronograma)", () => {
+    for (const t of titles) expect(t).not.toMatch(/cronograma|afixa/i);
+  });
+});
+
+describe("resposta da IA com assuntos faltando (modelo menor)", () => {
+  const pages = fs.readFileSync("tests/fixtures/edital-marituba-anexo1.txt", "utf8").split("\f");
+  const leaf = (title: string) => ({ title, page: 1, excerpt: title });
+  const subject = (title: string, topics: string[]) => ({ ...leaf(title), weight: null, questionCount: null, topics: topics.map((t) => ({ ...leaf(t), subtopics: [] })) });
+  const ai = analysisToDraft({
+    exam: { name: null, organizer: null, institution: null, role: null, examDate: null },
+    subjects: [subject("1. LÍNGUA PORTUGUESA:", []), subject("3. INFORMÁTICA:", ["Sistema operacional e ambiente Windows 7. Edição de textos"]), subject("Noções de Direito Penal", ["a", "b"])],
+    criteria: [],
+    stages: [],
+    references: [],
+    legislation: [],
+    warnings: [],
+  });
+
+  it("tira a numeração e os dois-pontos do nome", () => {
+    expect(ai.subjects.map((s) => s.title)).toEqual(["LÍNGUA PORTUGUESA", "INFORMÁTICA", "Noções de Direito Penal"]);
+  });
+
+  it("completa com os assuntos literais do leitor por regras só onde a IA trouxe 0 ou 1", () => {
+    const d = fillMissingTopics(ai, parseHeuristic(pages));
+    expect(d.subjects[0].children.map((c) => c.title)).toContain("Ortografia");
+    expect(d.subjects[1].children.length).toBeGreaterThan(1);
+    expect(d.subjects[2].children.map((c) => c.title)).toEqual(["a", "b"]);
   });
 });

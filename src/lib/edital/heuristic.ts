@@ -9,13 +9,15 @@ const UP = "A-ZÁÉÍÓÚÂÊÔÃÕÇÀÜ";
 // Só um TÍTULO abre a seção (linha própria, opcionalmente "ANEXO II – …"). Menção no meio de uma frase
 // ("o CONTEÚDO PROGRAMÁTICO está no Anexo II") não conta: senão o resto do edital vira "disciplina".
 const SECTION_START = new RegExp(
-  `(?:^|\\n)[ \\t]*(?:ANEXO\\s+[IVXL]+\\s*[–—-]?\\s*)?(?:CONTE[ÚU]DOS? PROGRAM[ÁA]TICOS?|OBJETOS? DE AVALIA[ÇC][ÃA]O|CONHECIMENTOS (?:B[ÁA]SICOS|GERAIS|ESPEC[ÍI]FICOS))[^\\n]{0,80}(?=\\n|$)`,
+  `(?:^|\\n)[ \\t]*(?:ANEXO\\s+(?:[IVXL]+|\\d{1,2})\\s*[–—-]?\\s*)?(?:CONTE[ÚU]DOS? PROGRAM[ÁA]TICOS?|OBJETOS? DE AVALIA[ÇC][ÃA]O|CONHECIMENTOS (?:B[ÁA]SICOS|GERAIS|ESPEC[ÍI]FICOS))[^\\n]{0,80}(?=\\n|$)`,
 );
 const NO_SECTION =
   "Este documento não tem a seção de conteúdo programático (parece ser uma retificação, aviso ou cronograma). Envie o edital de abertura ou o anexo com o conteúdo programático.";
 const SUBJECT_HEADER = new RegExp(`(?:^|\\n|[.;]\\s)\\s*([${UP}][${UP}0-9 ,()/–-]{3,90}?)\\s*:`, "g");
 // Disciplina em caixa alta sozinha na linha ("LÍNGUA PORTUGUESA", "CONHECIMENTOS ESPECÍFICOS COMUNS AOS CARGOS 01 E 02.").
 const UPPER_LINE = new RegExp(`(?:^|\\n)[ \\t]*([${UP}][${UP}0-9 ,()/–-]{3,140}\\.?)[ \\t]*(?=\\n)`, "g");
+// Disciplina numerada em caixa alta no início da linha: "1. LÍNGUA PORTUGUESA:" ou "5. NOÇÕES DE DIREITO PENAL. 1. …".
+const NUM_UPPER = new RegExp(`(?:^|\\n)[ \\t]*\\d{1,2}[.)]\\s+([${UP}][${UP} ,()/–-]{3,90}?)[.:](?=\\s)`, "g");
 // Bloco de um cargo: "Cargo 04: Analista Legislativo - Auditoria".
 const CARGO_LINE = /(?:^|\n)[ \t]*(Cargo\s+\d{1,3}\s*[:–-][^\n]{3,140}?)[ \t]*(?=\n)/g;
 // "Direito Civil: 1 …" no início da linha, logo após uma frase terminada em ponto.
@@ -63,19 +65,27 @@ export function parseHeuristic(rawPages: string[]): Draft {
   const section = full.search(SECTION_START);
   const base = section >= 0 ? section : full.length;
   // Cabeçalho/rodapé repetido em toda página vira espaço (mesmo tamanho: as posições e páginas continuam certas).
-  const body = blankPageHeaders(full, starts).slice(base);
+  const blanked = blankPageHeaders(full, starts);
+  let body = (section >= 0 ? blankSectionHeaders(full, blanked, starts, section) : blanked).slice(base);
+  // O conteúdo acaba no próximo anexo que não é de conteúdo (cronograma, modelo de requerimento…).
+  // ("ANEXO II" pode estar sozinho na linha, com "CONTEÚDO PROGRAMÁTICO" na de baixo.)
+  const isContent = new RegExp(`^${SECTION_START.source}`);
+  const after = [...body.matchAll(/\n[ \t]*ANEXO\s+(?:[IVXL]+|\d{1,2})\b/g)].find((m) => !isContent.test(body.slice(m.index)));
+  if (after) body = body.slice(0, after.index);
 
   // Disciplinas, nos formatos que os editais usam:
   // "LÍNGUA PORTUGUESA: 1 …" · "LÍNGUA PORTUGUESA" sozinha na linha · "Cargo 04: Analista …" · "Direito Civil: 1 …" no início da linha.
-  type Header = { title: string; start: number; end: number; kind: "upper" | "cargo" | "mixed" };
+  // `from`: onde o texto da disciplina anterior termina (antes do "5." de uma disciplina numerada).
+  type Header = { title: string; start: number; end: number; kind: "upper" | "cargo" | "mixed"; from?: number };
   const headers: Header[] = [];
-  const add = (m: RegExpMatchArray, kind: Header["kind"]) => {
+  const add = (m: RegExpMatchArray, kind: Header["kind"], from?: number) => {
     const title = m[1].trim().replace(/\.$/, "");
-    if (title.split(/\s+/).length > 16 || /^(ANEXO|EDITAL|CAP[ÍI]TULO|ITEM|CONCURSO)\b/.test(title)) return;
+    if (title.split(/\s+/).length > 16 || /^(ANEXO|EDITAL|CAP[ÍI]TULO|T[ÍI]TULO|SE[ÇC][ÃA]O|ITEM|CONCURSO)\b/.test(title)) return;
     const start = m.index! + m[0].indexOf(m[1]);
     if (headers.some((h) => start < h.end && h.start < start + m[1].length)) return;
-    headers.push({ title, start, end: m.index! + m[0].length, kind });
+    headers.push({ title, start, end: m.index! + m[0].length, kind, from });
   };
+  for (const m of body.matchAll(NUM_UPPER)) add(m, "upper", m.index! + m[0].search(/\d/));
   for (const m of body.matchAll(SUBJECT_HEADER)) add(m, "upper");
   for (const m of body.matchAll(UPPER_LINE)) add(m, "upper");
   for (const m of body.matchAll(CARGO_LINE)) add(m, "cargo");
@@ -95,8 +105,8 @@ export function parseHeuristic(rawPages: string[]): Draft {
 
   const subjects: DraftNode[] = [];
   headers.forEach((h, i) => {
-    let text = body.slice(h.end, headers[i + 1]?.start ?? body.length);
-    const anexo = text.search(/\n\s*ANEXO\s+[IVX]+/);
+    let text = body.slice(h.end, headers[i + 1]?.from ?? headers[i + 1]?.start ?? body.length);
+    const anexo = text.search(/\n\s*ANEXO\s+(?:[IVXL]+|\d{1,2})\b/);
     if (anexo >= 0) text = text.slice(0, anexo);
     // Remove cabeçalhos de grupo em caixa alta que precedem a próxima disciplina (ex.: "CONHECIMENTOS ESPECÍFICOS").
     // Linha a linha (um regex com repetição aninhada travava em linhas longas de espaços).
@@ -152,8 +162,9 @@ function blankPageHeaders(full: string, starts: number[]) {
   const key = (l: string) => l.trim().replace(/\s+\d+\s*\/\s*\d+$/, "");
   const seen = new Map<string, number>();
   for (const [i, s] of starts.entries()) {
-    const top = full.slice(s, starts[i + 1] ?? full.length).split("\n").slice(0, 6);
-    for (const k of new Set(top.map(key))) if (k.length > 8) seen.set(k, (seen.get(k) ?? 0) + 1);
+    const lines = full.slice(s, starts[i + 1] ?? full.length).split("\n").filter((l) => l.trim());
+    const edges = [...lines.slice(0, 6), ...lines.slice(-3)]; // topo (cabeçalho) e fim (rodapé) da página
+    for (const k of new Set(edges.map(key))) if (k.length > 8) seen.set(k, (seen.get(k) ?? 0) + 1);
   }
   const header = new Set([...seen].filter(([, n]) => n >= Math.ceil(starts.length / 2)).map(([k]) => k));
   if (!header.size) return full;
@@ -161,6 +172,34 @@ function blankPageHeaders(full: string, starts: number[]) {
     .split("\n")
     .map((l) => (header.has(key(l)) ? " ".repeat(l.length) : l))
     .join("\n");
+}
+
+/**
+ * O anexo repete no topo de cada página dele o que vem antes do próprio título ("ANEXO 01 – CONTEÚDO PROGRAMÁTICO",
+ * nome do concurso…). Nas páginas seguintes essas linhas viram espaço, senão cortam ou sujam a disciplina.
+ */
+function blankSectionHeaders(full: string, text: string, starts: number[], section: number) {
+  let p = 0;
+  while (p + 1 < starts.length && starts[p + 1] <= section + 1) p++;
+  const titleEnd = full.indexOf("\n", section + 1);
+  const head = new Set(
+    full
+      .slice(starts[p], titleEnd < 0 ? full.length : titleEnd)
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.length > 8),
+  );
+  let out = text;
+  for (const s of starts.slice(p + 1)) {
+    let at = s;
+    for (let i = 0; i < 6; i++) {
+      const end = out.indexOf("\n", at);
+      if (end < 0) break;
+      if (head.has(out.slice(at, end).trim())) out = out.slice(0, at) + " ".repeat(end - at) + out.slice(end);
+      at = end + 1;
+    }
+  }
+  return out;
 }
 
 /**
@@ -177,7 +216,7 @@ function splitTopics(text: string) {
     else if (c === ")") depth = Math.max(0, depth - 1);
     else if (depth === 0 && (c === ";" || c === ".") && /\s/.test(text[i + 1] ?? " ")) {
       if (c === "." && /\b(?:arts?|incs?|n[ºo°]?|p|ex|al)$/i.test(text.slice(Math.max(0, i - 5), i))) continue;
-      if (c === "." && !/^\s+[A-ZÀ-Ú0-9"“(]/.test(text.slice(i + 1, i + 6)) && text.slice(i + 1).trim()) continue;
+      if (c === "." && !/^\s+[A-ZÀ-Ú0-9"“(\-–•]/.test(text.slice(i + 1, i + 6)) && text.slice(i + 1).trim()) continue;
       out.push({ s: text.slice(from, i), at: from + (text.slice(from, i).length - text.slice(from, i).trimStart().length) });
       from = i + 1;
     }
@@ -202,7 +241,7 @@ function parseItems(text: string, pos: Pos, pageOf: (o: number) => number | null
     marks.push({ num, at: m.index! + m[0].indexOf(m[1]), end: m.index! + m[0].length });
   }
 
-  const clean = (s: string) => s.replace(/\s+/g, " ").replace(/[\s.;,]+$/, "").trim();
+  const clean = (s: string) => s.replace(/\s+/g, " ").replace(/[\s.;,]+$/, "").trim().replace(/^[-–•]\s*/, "");
 
   // Lista numerada só se a disciplina começa no item 1 (aceita um rótulo curto antes, "Contabilidade Pública: 1 …");
   // um "01 e 02/2025" no meio do texto não é numeração.

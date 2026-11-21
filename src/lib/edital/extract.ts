@@ -33,7 +33,8 @@ export async function extractText(buf: Buffer, kind: FileKind): Promise<Extracte
       const { extractText: pdfText, getDocumentProxy } = await import("unpdf");
       const doc = await getDocumentProxy(new Uint8Array(buf));
       const { text } = await pdfText(doc, { mergePages: false });
-      const pages = (text as string[]).map((t) => t.replace(/[ \t]+/g, " "));
+      // NFC: há PDF que grava "Í" como "I" + acento solto, e aí "LÍNGUA" não bate com nenhuma regra.
+      const pages = (text as string[]).map((t) => t.normalize("NFC").replace(/[ \t]+/g, " "));
       const chars = pages.join("").replace(/\s/g, "").length;
       // PDF digitalizado: quase nenhum texto por página.
       return { pages, ocrUsed: false, scanned: chars < 80 * pages.length };

@@ -21,6 +21,12 @@ export default function Privacy() {
         Quando a IA está habilitada, trechos do edital e do seu histórico de estudo são enviados ao provedor de IA configurado apenas para gerar a resposta solicitada. Buscas de materiais enviam apenas o nome do
         assunto às APIs de pesquisa. Nenhum dado é vendido.
       </p>
+      {process.env.AI_PROVIDER === "gemini" && (
+        <p className="mt-2 text-muted">
+          A leitura do edital por IA usa o Gemini, do Google. Na camada gratuita, o Google pode usar o documento enviado para melhorar os produtos dele, e pessoas podem revisá-lo. Por isso, envie só o
+          edital (documento público), nunca documentos com seus dados pessoais.
+        </p>
+      )}
       <h2 className="mt-6 font-medium">Seus direitos</h2>
       <p className="text-muted">
         Em Configurações você pode exportar todos os seus dados (portabilidade) e excluir sua conta com todos os dados associados (eliminação). Dúvidas: contate o controlador indicado pelo operador desta instância.

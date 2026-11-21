@@ -265,6 +265,67 @@ describe("limite de leituras do edital por IA", () => {
   });
 });
 
+describe("leitura do edital pelo Gemini", () => {
+  afterEach(() => (vi.unstubAllEnvs(), vi.unstubAllGlobals()));
+  const leaf = (title: string) => ({ title, page: null, excerpt: title });
+  const analysis = {
+    exam: { name: "Edital Gemini", organizer: null, institution: null, role: null, examDate: null },
+    subjects: [{ ...leaf("Língua Portuguesa"), weight: null, questionCount: null, topics: [{ ...leaf("Compreensão e interpretação de textos de gêneros variados"), subtopics: [] }] }],
+    criteria: [],
+    stages: [],
+    references: [],
+    legislation: [],
+    warnings: [],
+  };
+  const version = async (name: string) => {
+    const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,$2) RETURNING id`, [alice, name]))!.id;
+    return (await one<{ id: string }>(
+      `INSERT INTO edital_versions(project_id, user_id, version, filename, mime, size_bytes, storage_path, sha256) VALUES ($1,$2,1,'e.txt','text/plain',1,'tests/fixtures/edital-ficticio.txt','x') RETURNING id`,
+      [p, alice],
+    ))!.id;
+  };
+  const env = () => (vi.stubEnv("AI_PROVIDER", "gemini"), vi.stubEnv("GEMINI_API_KEY", "chave-de-teste"));
+
+  it("envia o edital com schema JSON e grava a estrutura e o uso", async () => {
+    env();
+    const api = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(analysis) }] } }],
+        usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 },
+      }),
+    );
+    vi.stubGlobal("fetch", api);
+    const v = await version("Gemini ok");
+    await processVersion(v);
+    const r = await one<{ status: string; method: string; analysis: Draft }>(`SELECT status, method, analysis FROM edital_versions WHERE id=$1`, [v]);
+    expect(r).toMatchObject({ status: "review", method: "ai" });
+    expect(r!.analysis.subjects[0].title).toBe("Língua Portuguesa");
+    const [url, init] = api.mock.calls[0];
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
+    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("chave-de-teste");
+    const body = JSON.parse(init.body as string);
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+    expect(body.generationConfig.responseJsonSchema.properties.subjects).toBeTruthy();
+    expect(body.generationConfig.responseJsonSchema.$schema).toBeUndefined();
+    expect(body.systemInstruction.parts[0].text).toMatch(/EditalAnalyzer/);
+    const u = await one<{ model: string; input_tokens: number; output_tokens: number }>(
+      `SELECT model, input_tokens, output_tokens FROM ai_usage WHERE user_id=$1 AND model LIKE 'gemini%' ORDER BY created_at DESC LIMIT 1`,
+      [alice],
+    );
+    expect(u).toEqual({ model: "gemini-3.5-flash-lite", input_tokens: 1000, output_tokens: 250 });
+  });
+
+  it("se o Gemini recusa (limite gratuito), lê sem IA e avisa", async () => {
+    env();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("quota", { status: 429 })));
+    const v = await version("Gemini 429");
+    await processVersion(v);
+    const r = await one<{ status: string; method: string; analysis: Draft }>(`SELECT status, method, analysis FROM edital_versions WHERE id=$1`, [v]);
+    expect(r).toMatchObject({ status: "review", method: "heuristic" });
+    expect(r!.analysis.warnings.join(" ")).toMatch(/leitura por IA falhou \(Limite de uso do Gemini/);
+  });
+});
+
 describe("data da prova vinda do edital", () => {
   it("data futura confirmada na revisão vai para o projeto; data passada não", async () => {
     const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Data') RETURNING id`, [alice]))!.id;
