@@ -1,5 +1,5 @@
 import { q } from "./db";
-import { LEGAL_KIND, LEGAL_LICENSE, legalMaterials } from "./legal";
+import { LEGAL_KIND, LEGAL_LICENSE, legalMaterials, UA } from "./legal";
 import { coverage, normalize, tokens } from "./text";
 
 /**
@@ -13,6 +13,7 @@ export type Found = {
   url: string;
   snippet: string;
   body: string | null;
+  context?: string; // texto usado só para classificar a correspondência (não é gravado)
   sourceName: string;
   kind: string;
   license: string | null;
@@ -30,31 +31,56 @@ export function searchQuery(title: string) {
 
 /** Página do Wikilivros pertence a um livro ("Inglês/Gramática/…"): o livro precisa ser da mesma disciplina. */
 export function bookMatchesSubject(pageTitle: string, subject: string) {
-  if (!pageTitle.includes("/")) return true;
-  const stem = (w: string) => w.slice(0, 6);
+  if (!pageTitle.includes("/") || /^Portal:Concursos\//.test(pageTitle)) return true; // portal de concursos da Wikiversidade vale para qualquer disciplina
+  const stem = (w: string) => w.slice(0, 5); // 5 letras: "Lógica Matemática" casa com "Raciocínio Lógico"
   const subj = new Set(tokens(subject).map(stem));
   return tokens(pageTitle.split("/")[0]).some((w) => subj.has(stem(w)));
 }
 
 export const BOOK_KIND = "Livro didático aberto";
+export const COURSE_KIND = "Material didático aberto";
 
-const UA = "StudyForgeAI/0.1 (plataforma educacional; contato via site)";
 
-/** MediaWiki aberto (Wikipédia, Wikilivros): API pública, texto CC BY-SA. */
-async function mediawiki(host: string, sourceName: string, kind: string, query: string): Promise<Found[]> {
+// Wikimedia (Wikipédia, Wikilivros, Wikiversidade) é uma infraestrutura só e pede chamadas em série:
+// uma por vez, com intervalo, e respeitando o "429 Too Many Requests" (espera o Retry-After e tenta de novo).
+let wikiChain: Promise<unknown> = Promise.resolve();
+let wikiLast = 0;
+const WIKI_GAP = 1000; // 1 chamada/s: com 250 ms a Wikimedia passou a responder 429
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export function wikiFetch(url: string): Promise<Response> {
+  const run = wikiChain.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      const wait = wikiLast + WIKI_GAP - Date.now();
+      if (wait > 0) await sleep(wait);
+      wikiLast = Date.now();
+      const r = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
+      if (r.status !== 429 || attempt >= 2) return r;
+      const after = Number(r.headers.get("retry-after"));
+      await sleep(Math.min(30, Number.isFinite(after) && after > 0 ? after : 5) * 1000);
+    }
+  });
+  wikiChain = run.catch(() => undefined);
+  return run;
+}
+
+/** MediaWiki aberto (Wikipédia, Wikilivros, Wikiversidade): API pública, texto CC BY-SA. */
+// `relevant` filtra pelo título/trecho antes de baixar o texto completo: menos chamadas, menos 429.
+async function mediawiki(host: string, sourceName: string, kind: string, query: string, relevant: (title: string, snippet: string) => boolean): Promise<Found[]> {
   const base = `https://${host}/w/api.php`;
-  const s = await fetch(`${base}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
+  const s = await wikiFetch(`${base}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`);
   if (!s.ok) throw new Error(`${sourceName} respondeu ${s.status}`);
   const hits = ((await s.json()).query?.search ?? []) as { pageid: number; title: string; snippet: string; timestamp: string }[];
   const out: Found[] = [];
   for (const h of hits.slice(0, 3)) {
-    const r = await fetch(`${base}?action=query&prop=extracts|info&inprop=url&explaintext=1&exchars=8000&pageids=${h.pageid}&format=json`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
+    const snippet = h.snippet.replace(/<[^>]+>/g, "").replace(TEX, "$1");
+    if (!relevant(h.title, snippet)) continue;
+    const r = await wikiFetch(`${base}?action=query&prop=extracts|info&inprop=url&explaintext=1&pageids=${h.pageid}&format=json`);
     const page = r.ok ? Object.values((await r.json()).query?.pages ?? {})[0] as { extract?: string; fullurl?: string } : null;
     out.push({
       title: h.title,
       url: page?.fullurl ?? `https://${host}/?curid=${h.pageid}`,
-      snippet: h.snippet.replace(/<[^>]+>/g, "").replace(TEX, "$1"),
-      body: page?.extract?.replace(TEX, "$1") ?? null,
+      snippet,
+      body: page?.extract?.slice(0, 8000).replace(TEX, "$1") ?? null, // "exchars" é limitado a 1200 pela API; corta aqui
       sourceName,
       kind,
       license: "CC BY-SA 4.0",
@@ -85,12 +111,56 @@ async function brave(query: string): Promise<Found[]> {
   }));
 }
 
-export function reliability(url: string) {
+/** OpenAlex: catálogo aberto de produção acadêmica (dados CC0). Só artigos em português e de acesso aberto; guardamos link e resumo curto. */
+export async function openalex(query: string): Promise<Found[]> {
+  const r = await fetch(
+    `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=language:pt,is_oa:true&per_page=4&select=title,doi,open_access,primary_location,publication_year,abstract_inverted_index`,
+    { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) },
+  );
+  if (!r.ok) throw new Error(`OpenAlex respondeu ${r.status}`);
+  type W = {
+    title: string | null;
+    doi: string | null;
+    publication_year: number | null;
+    open_access: { oa_url: string | null };
+    primary_location: { license: string | null; source: { display_name: string } | null } | null;
+    abstract_inverted_index: Record<string, number[]> | null;
+  };
+  return (((await r.json()).results ?? []) as W[])
+    .filter((w) => w.title && (w.open_access.oa_url || w.doi))
+    .map((w) => {
+      const abs = w.abstract_inverted_index ? abstractText(w.abstract_inverted_index) : "";
+      return {
+        title: w.title!,
+        url: w.open_access.oa_url ?? w.doi!,
+        snippet: (abs || (w.primary_location?.source?.display_name ?? "")).slice(0, 300),
+        body: null, // texto do artigo é do autor/revista: guardamos só link e trecho do resumo
+        context: abs,
+        sourceName: w.primary_location?.source?.display_name ? `OpenAlex · ${w.primary_location.source.display_name}` : "OpenAlex",
+        kind: ACADEMIC_KIND,
+        license: w.primary_location?.license?.toUpperCase().replace(/-/g, " ") ?? "Acesso aberto (ver licença na fonte)",
+        publishedAt: w.publication_year ? `${w.publication_year}-01-01` : null,
+      };
+    });
+}
+
+/** O OpenAlex entrega o resumo como índice invertido (palavra → posições). */
+export function abstractText(idx: Record<string, number[]>) {
+  const words: string[] = [];
+  for (const [w, pos] of Object.entries(idx)) for (const p of pos) words[p] = w;
+  return words.filter(Boolean).join(" ");
+}
+
+export const ACADEMIC_KIND = "Artigo acadêmico (acesso aberto)";
+
+export function reliability(url: string, kind?: string) {
+  if (kind === ACADEMIC_KIND) return "Alta — artigo acadêmico de acesso aberto; confira a data e se a lei citada mudou";
   const host = new URL(url).hostname;
   if (/(\.gov\.br|\.leg\.br|\.jus\.br|\.mp\.br|\.def\.br)$/.test(host)) return "Alta — fonte oficial";
   if (/\.edu\.br$|scielo/.test(host)) return "Alta — instituição acadêmica";
   if (/cebraspe|fgv\.br|fcc\.org|vunesp|cesgranrio/.test(host)) return "Alta — banca organizadora";
   if (/wikibooks\.org$/.test(host)) return "Média — livro didático colaborativo; confira com outra fonte";
+  if (/wikiversity\.org$/.test(host)) return "Média — material didático colaborativo; confira com outra fonte";
   if (/wikipedia\.org$/.test(host)) return "Média — enciclopédia colaborativa; confira as referências do artigo";
   if (/qconcursos|tecconcursos|estrategiaconcursos|grancursosonline|pciconcursos|youtube/.test(host)) return "Média — material de terceiros; verifique atualização";
   return "A verificar";
@@ -133,9 +203,14 @@ export async function researchNode(userId: string, node: { id: string; projectId
     );
 
   // 2) Fontes abertas complementares.
+  const topicQuery = searchQuery(node.title);
+  const relevant = (book: boolean) => (title: string, snippet: string) =>
+    classify(topicQuery, node.subjectTitle, { title, snippet }).level !== "unrelated" && (!book || bookMatchesSubject(title, node.subjectTitle));
   for (const [name, fn] of [
-    ["Wikilivros", () => mediawiki("pt.wikibooks.org", "Wikilivros", BOOK_KIND, searchQuery(node.title))],
-    ["Wikipédia", () => mediawiki("pt.wikipedia.org", "Wikipédia", "Artigo enciclopédico", searchQuery(node.title))],
+    ["Wikilivros", () => mediawiki("pt.wikibooks.org", "Wikilivros", BOOK_KIND, topicQuery, relevant(true))],
+    ["Wikipédia", () => mediawiki("pt.wikipedia.org", "Wikipédia", "Artigo enciclopédico", topicQuery, relevant(false))],
+    ["Wikiversidade", () => mediawiki("pt.wikiversity.org", "Wikiversidade", COURSE_KIND, topicQuery, relevant(true))],
+    ["OpenAlex", () => openalex(searchQuery(`${node.title} ${node.subjectTitle}`))],
     ["Brave", () => brave(query)],
   ] as const) {
     try {
@@ -147,8 +222,9 @@ export async function researchNode(userId: string, node: { id: string; projectId
   let saved = 0;
   let discarded = 0;
   for (const f of found) {
-    const c = classify(searchQuery(node.title), node.subjectTitle, f);
-    if (c.level === "unrelated" || (f.sourceName === "Wikilivros" && !bookMatchesSubject(f.title, node.subjectTitle))) {
+    const c = classify(topicQuery, node.subjectTitle, { ...f, body: f.body ?? f.context ?? null });
+    const book = f.sourceName === "Wikilivros" || f.sourceName === "Wikiversidade"; // páginas "Livro/Capítulo": o livro tem de ser da disciplina
+    if (c.level === "unrelated" || (book && !bookMatchesSubject(f.title, node.subjectTitle))) {
       discarded++;
       continue;
     }
@@ -157,14 +233,15 @@ export async function researchNode(userId: string, node: { id: string; projectId
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        ON CONFLICT (node_id, url) DO UPDATE SET snippet=EXCLUDED.snippet, body=EXCLUDED.body, match_level=EXCLUDED.match_level,
          match_score=EXCLUDED.match_score, match_reason=EXCLUDED.match_reason, verified_at=now()`,
-      [userId, node.projectId, node.id, f.title, f.kind, f.sourceName, f.url, f.snippet.slice(0, 600), f.body, f.license, c.level, c.score, c.reason, reliability(f.url), f.publishedAt],
+      [userId, node.projectId, node.id, f.title, f.kind, f.sourceName, f.url, f.snippet.slice(0, 600), f.body, f.license, c.level, c.score, c.reason, reliability(f.url, f.kind), f.publishedAt],
     );
     saved++;
   }
   const total = saved + legal.materials.length;
   // Wikipédia e Wikilivros falharam juntas: provável falta de internet; não marca como pesquisado para tentar de novo.
   const offline = !total && errors.filter((e) => /^(Wikilivros|Wikipédia):/.test(e)).length === 2;
-  if (!offline) await q(`UPDATE syllabus_nodes SET researched_at=now() WHERE id=$1`, [node.id]);
+  // Só conta como pesquisado se todas as fontes responderam; uma que falhou (ex.: 429) é tentada de novo depois.
+  if (!errors.length) await q(`UPDATE syllabus_nodes SET researched_at=now() WHERE id=$1`, [node.id]);
   return { saved: total, legal: legal.materials.length, discarded, errors, offline };
 }
 
@@ -207,6 +284,7 @@ export async function researchProject(userId: string, projectId: string, force =
       for (let n = todo.shift(); n && !offline; n = todo.shift()) {
         try {
           const r = await researchNode(userId, { id: n.id, projectId, title: n.title, subjectTitle: n.subject, excerpt: n.excerpt });
+          if (r.errors.length) console.warn("[research] fontes com falha em", n.title, r.errors);
           if (r.offline) offline = true; // para e tenta de novo na próxima visita à biblioteca
         } catch (e) {
           // Falha de um assunto não derruba os outros (nem libera uma segunda execução com estes ainda rodando).

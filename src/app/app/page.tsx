@@ -1,3 +1,4 @@
+import { SHOW_EXTRAS } from "@/lib/features";
 import Link from "next/link";
 import { approvalReport } from "@/lib/learning/approval";
 import { redirect } from "next/navigation";
@@ -105,24 +106,26 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </svg>
       </Link>
 
-      <Link href="/app/aprovacao" className="block rounded-2xl border bg-surface p-5 transition hover:border-accent">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm text-muted">Raio-X da aprovação</h2>
-            <div className="mt-0.5 text-lg font-semibold">
-              {ax.projected == null
-                ? "Responda questões para ver sua nota projetada"
-                : `Nota projetada ${Math.round(ax.projected * 100)}%${ax.cut != null ? ` · corte ${Math.round(ax.cut * 100)}%` : ""}`}
+      {SHOW_EXTRAS && (
+        <Link href="/app/aprovacao" className="block rounded-2xl border bg-surface p-5 transition hover:border-accent">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm text-muted">Raio-X da aprovação</h2>
+              <div className="mt-0.5 text-lg font-semibold">
+                {ax.projected == null
+                  ? "Responda questões para ver sua nota projetada"
+                  : `Nota projetada ${Math.round(ax.projected * 100)}%${ax.cut != null ? ` · corte ${Math.round(ax.cut * 100)}%` : ""}`}
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                {ax.rows[0]?.gain ? `Mais pontos por hora agora: ${ax.rows[0].title}.` : "Veja por disciplina onde estão os pontos mais baratos."}
+              </p>
             </div>
-            <p className="mt-1 text-sm text-muted">
-              {ax.rows[0]?.gain ? `Mais pontos por hora agora: ${ax.rows[0].title}.` : "Veja por disciplina onde estão os pontos mais baratos."}
-            </p>
+            {ax.projected != null && ax.cut != null && (
+              <Badge tone={ax.projected >= ax.cut ? "good" : "bad"}>{ax.projected >= ax.cut ? "Acima do corte" : "Abaixo do corte"}</Badge>
+            )}
           </div>
-          {ax.projected != null && ax.cut != null && (
-            <Badge tone={ax.projected >= ax.cut ? "good" : "bad"}>{ax.projected >= ax.cut ? "Acima do corte" : "Abaixo do corte"}</Badge>
-          )}
-        </div>
-      </Link>
+        </Link>
+      )}
 
       <Card className="border-accent/40 bg-accent-soft/40">
         <h2 className="text-sm text-muted">Próximo passo</h2>

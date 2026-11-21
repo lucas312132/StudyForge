@@ -1,3 +1,4 @@
+import { SHOW_EXTRAS } from "@/lib/features";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { NodeSelect } from "@/components/node-select";
@@ -73,9 +74,11 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
         subtitle="Toda questão mostra sua origem: oficial (com fonte verificável), adaptada, gerada pela IA, gerada automaticamente ou criada por você."
         actions={
           <div className="flex flex-wrap gap-2">
-            <LinkButton href="/app/questions/import" variant="secondary">
-              Importar prova anterior
-            </LinkButton>
+            {SHOW_EXTRAS && (
+              <LinkButton href="/app/questions/import" variant="secondary">
+                Importar prova anterior
+              </LinkButton>
+            )}
             {list.length > 0 && !practice && <LinkButton href={qs({ mode: "practice" })}>Resolver estas ({Math.min(15, list.length)})</LinkButton>}
           </div>
         }

@@ -3,24 +3,25 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { SHOW_EXTRAS } from "@/lib/features";
 import { cx } from "./ui";
 
 const ITEMS = [
   { href: "/app", label: "Painel" },
   { href: "/app/session", label: "Sessão de estudo" },
-  { href: "/app/aprovacao", label: "Raio-X da aprovação" },
+  { href: "/app/aprovacao", label: "Raio-X da aprovação", extra: true },
   { href: "/app/projects", label: "Projetos e edital" },
   { href: "/app/plan", label: "Planejamento" },
-  { href: "/app/study", label: "Sala de estudos" },
+  { href: "/app/study", label: "Sala de estudos", extra: true },
   { href: "/app/library", label: "Biblioteca" },
   { href: "/app/questions", label: "Questões" },
-  { href: "/app/simulados", label: "Simulados" },
+  { href: "/app/simulados", label: "Simulados", extra: true },
   { href: "/app/reviews", label: "Revisões" },
   { href: "/app/erros", label: "Caderno de erros" },
-  { href: "/app/flashcards", label: "Flashcards" },
-  { href: "/app/reports", label: "Desempenho" },
+  { href: "/app/flashcards", label: "Flashcards", extra: true },
+  { href: "/app/reports", label: "Desempenho", extra: true },
   { href: "/app/settings", label: "Configurações" },
-];
+].filter((i) => SHOW_EXTRAS || !("extra" in i));
 
 export function NavLinks() {
   const path = usePathname();

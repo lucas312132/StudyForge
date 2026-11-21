@@ -243,6 +243,28 @@ describe("envio de documento sem conteúdo programático", () => {
   });
 });
 
+describe("limite de leituras do edital por IA", () => {
+  afterEach(() => (vi.unstubAllEnvs(), vi.unstubAllGlobals()));
+
+  it("com as 2 leituras do mês usadas, lê sem IA e avisa", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "chave-de-teste");
+    const api = vi.fn(async () => Promise.reject(new Error("não devia chamar a IA")));
+    vi.stubGlobal("fetch", api);
+    const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Limite IA') RETURNING id`, [bob]))!.id;
+    for (let i = 0; i < 2; i++)
+      await q(`INSERT INTO ai_usage(user_id, agent, model, input_tokens, output_tokens, cost_usd) VALUES ($1,'EditalAnalyzer','claude-opus-5-5',1,1,0)`, [bob]);
+    const v = (await one<{ id: string }>(
+      `INSERT INTO edital_versions(project_id, user_id, version, filename, mime, size_bytes, storage_path, sha256) VALUES ($1,$2,1,'e.txt','text/plain',1,'tests/fixtures/edital-ficticio.txt','x') RETURNING id`,
+      [p, bob],
+    ))!.id;
+    await processVersion(v);
+    const r = await one<{ status: string; method: string; analysis: Draft }>(`SELECT status, method, analysis FROM edital_versions WHERE id=$1`, [v]);
+    expect(r).toMatchObject({ status: "review", method: "heuristic" });
+    expect(r!.analysis.warnings.join(" ")).toMatch(/2 leituras por IA deste mês/);
+    expect(api).not.toHaveBeenCalled();
+  });
+});
+
 describe("data da prova vinda do edital", () => {
   it("data futura confirmada na revisão vai para o projeto; data passada não", async () => {
     const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Data') RETURNING id`, [alice]))!.id;
@@ -278,5 +300,13 @@ describe("pesquisa automática de materiais", () => {
     expect((await researchProgress(p)).done).toBe(0);
     await researchProject(alice, p, true);
     expect((await researchProgress(p)).done).toBe(1);
+  });
+
+  it("assunto com uma fonte que falhou (ex.: 429) fica pendente para tentar de novo", async () => {
+    const p = (await one<{ id: string }>(`INSERT INTO study_projects(user_id, name) VALUES ($1,'Pesquisa 429') RETURNING id`, [alice]))!.id;
+    await q(`INSERT INTO syllabus_nodes(project_id, user_id, kind, title) VALUES ($1,$2,'subject','Ortografia')`, [p, alice]);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).includes("wikiversity") ? new Response("", { status: 503 }) : Response.json({ query: { search: [] } }))));
+    await researchProject(alice, p, true);
+    expect((await researchProgress(p)).done).toBe(0);
   });
 });

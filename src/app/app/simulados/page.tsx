@@ -33,7 +33,7 @@ export default async function SimuladosPage() {
         <h2 className="mb-1 font-medium">Novo simulado</h2>
         <p className="mb-4 text-sm text-muted">
           {pool[0]?.n ?? 0} questões no seu banco.{" "}
-          {aiEnabled() ? "Se faltarem questões, a IA cria questões originais (identificadas como geradas por IA)." : "O simulado usa as questões do seu banco: as geradas da lei seca e das fontes, as das aulas e as que você cadastra."}
+          {aiEnabled("QuestionAgent") ? "Se faltarem questões, a IA cria questões originais (identificadas como geradas por IA)." : "O simulado usa as questões do seu banco: as geradas da lei seca e das fontes, as das aulas e as que você cadastra."}
         </p>
         <ActionForm action={createSimuladoAction} submit="Começar simulado">
           <div className="grid gap-3 sm:grid-cols-4">

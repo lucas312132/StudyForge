@@ -85,7 +85,7 @@ export async function createSimulado(userId: string, projectId: string, o: { mod
   let candidates = filterPool(await pool(userId, projectId));
 
   // Falta de questões: a IA cria originais para os assuntos necessários (identificadas como "gerada por IA").
-  if (candidates.length < o.n && aiEnabled() && o.mode !== "review") {
+  if (candidates.length < o.n && aiEnabled("QuestionAgent") && o.mode !== "review") {
     const targets = o.mode === "topic" && o.nodeId ? [o.nodeId] : units.filter((u) => o.mode !== "subject" || u.subjectId === o.nodeId).map((u) => u.id);
     const need = o.n - candidates.length;
     const per = Math.max(2, Math.ceil(need / Math.max(1, Math.min(targets.length, 6))));

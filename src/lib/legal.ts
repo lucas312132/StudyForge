@@ -12,7 +12,8 @@ export type Kind = "cf" | "lei" | "leicom" | "declei" | "decreto";
 export type Citation = { kind: Kind; number: string; year: string | null; arts: [number, number] | null; how: "cited" | "named" | "theme" };
 export type LegalDoc = { key: string; label: string; normaUrl: string; textUrl: string; text: string };
 
-const UA = "StudyForgeAI/0.1 (plataforma educacional; contato via site)";
+// APIs públicas (Wikimedia em especial) limitam quem não se identifica com um endereço de contato.
+export const UA = `StudyForgeAI/0.1 (${process.env.APP_URL || "sem APP_URL configurado"}; plataforma educacional)`;
 export const LEGAL_LICENSE = "Domínio público — texto oficial de norma (Lei 9.610/98, art. 8º, IV)";
 export const LEGAL_KIND = "Legislação — texto oficial atualizado";
 

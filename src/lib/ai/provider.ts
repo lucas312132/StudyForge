@@ -20,20 +20,23 @@ export interface GenerateArgs<T extends z.ZodType> {
 }
 
 interface Provider {
-  model: string;
-  generate<T extends z.ZodType>(a: GenerateArgs<T>): Promise<{ data: z.infer<T>; inputTokens: number; outputTokens: number }>;
-  priceUsdPerMTok: { input: number; output: number };
+  modelFor(agent: string): string;
+  generate<T extends z.ZodType>(a: GenerateArgs<T>, model: string): Promise<{ data: z.infer<T>; inputTokens: number; outputTokens: number }>;
+  priceUsdPerMTok(model: string): { input: number; output: number };
 }
 
 export class AIError extends Error {}
 
 function anthropicProvider(): Provider {
   const client = new Anthropic();
-  const model = process.env.AI_MODEL || "claude-opus-5-5";
+  const fallback = process.env.AI_MODEL || "claude-opus-5-5";
+  // Questões saem em volume: Sonnet custa metade do Opus.
+  const byAgent: Record<string, string> = { QuestionAgent: "claude-sonnet-5-5" };
+  const prices: Record<string, { input: number; output: number }> = { "claude-opus-5-5": { input: 4, output: 20 }, "claude-sonnet-5-5": { input: 2, output: 10 } };
   return {
-    model,
-    priceUsdPerMTok: { input: 4, output: 20 },
-    async generate({ system, prompt, schema, attachments = [], maxTokens = 16000 }) {
+    modelFor: (agent) => byAgent[agent] ?? fallback,
+    priceUsdPerMTok: (model) => prices[model] ?? prices["claude-opus-5-5"],
+    async generate({ system, prompt, schema, attachments = [], maxTokens = 16000 }, model) {
       const content: Anthropic.Beta.BetaContentBlockParam[] = attachments.map((a) =>
         a.kind === "pdf"
           ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: a.base64 } }
@@ -59,9 +62,15 @@ function anthropicProvider(): Provider {
 
 const providers: Record<string, () => Provider> = { anthropic: anthropicProvider };
 
-export function aiEnabled() {
+// Versão de teste (plano de venda): IA só na análise do edital. Para ligar outras partes: AI_AGENTS=EditalAnalyzer,QuestionAgent,...
+const AGENTS_ON = new Set((process.env.AI_AGENTS || "EditalAnalyzer").split(",").map((a) => a.trim()));
+export const AI_DAILY_TOKEN_LIMIT = Number(process.env.AI_DAILY_TOKEN_LIMIT || 150_000);
+
+/** Sem `agent`: há chave configurada. Com `agent`: e essa parte do app pode usar IA. */
+export function aiEnabled(agent?: string) {
   const p = process.env.AI_PROVIDER || "anthropic";
-  return p === "anthropic" ? !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) : false;
+  const key = p === "anthropic" ? !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) : false;
+  return key && (!agent || AGENTS_ON.has(agent));
 }
 
 let cached: Provider | null = null;
@@ -70,19 +79,22 @@ const provider = () => (cached ??= providers[process.env.AI_PROVIDER || "anthrop
 /** Chamada estruturada com controle de orçamento diário e registro de custo. */
 export async function generateObject<T extends z.ZodType>(args: GenerateArgs<T>): Promise<z.infer<T>> {
   if (!aiEnabled()) throw new AIError("IA não configurada (defina ANTHROPIC_API_KEY).");
-  const limit = Number(process.env.AI_DAILY_TOKEN_LIMIT || 400000);
+  if (!aiEnabled(args.agent)) throw new AIError("Este recurso de IA está desligado nesta versão.");
+  const limit = AI_DAILY_TOKEN_LIMIT;
   const used = await one<{ t: number }>(
     `SELECT coalesce(sum(input_tokens + output_tokens),0)::int t FROM ai_usage WHERE user_id=$1 AND created_at > now() - interval '1 day'`,
     [args.userId],
   );
   if ((used?.t ?? 0) >= limit) throw new AIError("Limite diário de uso de IA atingido. Tente novamente amanhã.");
   const p = provider();
-  const r = await p.generate(args);
-  const cost = (r.inputTokens * p.priceUsdPerMTok.input + r.outputTokens * p.priceUsdPerMTok.output) / 1e6;
+  const model = p.modelFor(args.agent);
+  const r = await p.generate(args, model);
+  const price = p.priceUsdPerMTok(model);
+  const cost = (r.inputTokens * price.input + r.outputTokens * price.output) / 1e6;
   await q(`INSERT INTO ai_usage(user_id, agent, model, input_tokens, output_tokens, cost_usd) VALUES ($1,$2,$3,$4,$5,$6)`, [
     args.userId,
     args.agent,
-    p.model,
+    model,
     r.inputTokens,
     r.outputTokens,
     cost,

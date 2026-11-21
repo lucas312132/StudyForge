@@ -221,7 +221,7 @@ export async function createLesson(userId: string, nodeId: string) {
 
   let content: LessonContent;
   let mode: "ai" | "sources";
-  if (aiEnabled()) {
+  if (aiEnabled("TeacherAgent")) {
     content = await teach(userId, ctx, variant);
     const allowed = new Set(ctx.sources.map((s) => s.url));
     content.sourcesUsed = content.sourcesUsed.filter((u) => allowed.has(u)); // nunca aceitar links não fornecidos
@@ -269,7 +269,7 @@ export async function generatePractice(userId: string, nodeId: string, n = 5) {
   const kinds = exercisesFor(node.title, node.subject_title);
   if (kinds.length) return insertQuestions(userId, node, makeExercises(kinds, n), "auto", null); // números novos a cada rodada
   const ctx = await buildContext(userId, node);
-  if (!aiEnabled()) {
+  if (!aiEnabled("QuestionAgent")) {
     const srcs = ctx.sources.filter((s) => s.text.length > 300);
     if (!srcs.length) throw new NoSourceError("Sem IA e sem material com texto aberto para gerar questões. Pesquise materiais na Biblioteca.");
     const seen = new Set((await q<{ stem: string }>(`SELECT stem FROM questions WHERE user_id=$1 AND node_id=$2`, [userId, nodeId])).map((r) => r.stem));

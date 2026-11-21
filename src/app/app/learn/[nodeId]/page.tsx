@@ -21,7 +21,7 @@ export default async function LearnPage({ params }: { params: Promise<{ nodeId: 
   const user = await requireUser();
   const node = await getNode(user.id, nodeId);
   if (!node) notFound();
-  const ai = aiEnabled();
+  const ai = aiEnabled("TeacherAgent");
   const [lesson, lessonsCount, materials, prog, acc, chat, subtopics] = await Promise.all([
     one<{ id: string; content: LessonContent; sources: { title: string; url: string }[]; mode: string; variant: number; created: string }>(
       `SELECT id, content, sources, mode, variant, to_char(created_at,'DD/MM/YYYY') created FROM lessons WHERE user_id=$1 AND node_id=$2 ORDER BY created_at DESC LIMIT 1`,
@@ -159,7 +159,7 @@ export default async function LearnPage({ params }: { params: Promise<{ nodeId: 
             </div>
           )}
 
-          <ExplainBack nodeId={nodeId} prompt={c.selfExplainPrompt} summary={c.summary} ai={ai} />
+          <ExplainBack nodeId={nodeId} prompt={c.selfExplainPrompt} summary={c.summary} ai={aiEnabled("TeacherAgent.feynman")} />
           <div>
             <h2 className="mb-2 font-medium">10. Avaliação de domínio</h2>
             <SelfRating nodeId={nodeId} initial={prog?.self_rating ?? null} accuracy={acc?.acc ?? null} />
@@ -174,7 +174,7 @@ export default async function LearnPage({ params }: { params: Promise<{ nodeId: 
               <input type="hidden" name="nodeId" value={nodeId} />
             </ActionForm>
           </Card>
-          {ai && <TeacherChat nodeId={nodeId} initial={chat} />}
+          {aiEnabled("TeacherAgent.chat") && <TeacherChat nodeId={nodeId} initial={chat} />}
           <Link href={`/app/questions?node=${nodeId}&mode=practice`} className="block text-sm text-accent">
             Praticar mais questões deste assunto →
           </Link>

@@ -107,6 +107,16 @@ export async function currentTree(projectId: string): Promise<DraftNode[]> {
   return build(null);
 }
 
+// Plano de venda: cada usuário tem até 2 leituras de edital por IA por mês; depois, leitura automática sem IA.
+export const EDITAL_AI_PER_MONTH = 2;
+export async function editalAiUsedThisMonth(userId: string) {
+  const r = await one<{ n: number }>(
+    `SELECT count(*)::int n FROM ai_usage WHERE user_id=$1 AND agent='EditalAnalyzer' AND created_at >= date_trunc('month', now())`,
+    [userId],
+  );
+  return r?.n ?? 0;
+}
+
 /** Pipeline completo de uma versão: extração → (OCR) → análise → validação → diff. Erros ficam registrados para reprocessamento. */
 export async function processVersion(versionId: string) {
   const v = await one<{ id: string; user_id: string; project_id: string; storage_path: string; mime: string; filename: string }>(
@@ -122,13 +132,21 @@ export async function processVersion(versionId: string) {
 
     let draft: Draft;
     let method: "ai" | "heuristic";
-    if (aiEnabled()) {
+    const aiOn = aiEnabled("EditalAnalyzer");
+    const aiLeft = aiOn && (await editalAiUsedThisMonth(v.user_id)) < EDITAL_AI_PER_MONTH;
+    if (aiLeft) {
       draft = analysisToDraft(await analyzeWithAI(v.user_id, ex.pages, kind === "pdf" ? buf : null));
       method = "ai";
     } else {
-      if (ex.scanned) throw new Error("PDF digitalizado (sem camada de texto). Configure ANTHROPIC_API_KEY para leitura por IA ou envie imagens das páginas (OCR).");
+      if (ex.scanned)
+        throw new Error(
+          aiOn
+            ? `PDF digitalizado (sem camada de texto) só é lido pela IA, e as ${EDITAL_AI_PER_MONTH} leituras por IA deste mês já foram usadas. Envie o edital em PDF com texto ou imagens das páginas (OCR).`
+            : "PDF digitalizado (sem camada de texto). Configure ANTHROPIC_API_KEY para leitura por IA ou envie imagens das páginas (OCR).",
+        );
       draft = parseHeuristic(ex.pages);
       method = "heuristic";
+      if (aiOn) draft.warnings.push(`Você já usou as ${EDITAL_AI_PER_MONTH} leituras por IA deste mês, então este edital foi lido automaticamente, sem IA. Confira a estrutura com atenção.`);
     }
     draft = fillWeights(draft, fullText); // peso e nº de questões da tabela de provas, quando o documento tem
     // Sem conteúdo programático não há o que estudar: erro claro em vez de uma revisão vazia ou inventada.

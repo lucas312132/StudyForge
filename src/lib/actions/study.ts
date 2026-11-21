@@ -106,7 +106,7 @@ export async function selfRate(nodeId: string, rating: number) {
 
 export async function tutorChat(nodeId: string, message: string): Promise<{ reply?: string; error?: string }> {
   const user = await requireUser();
-  if (!aiEnabled()) return { error: "O chat com o professor requer IA configurada." };
+  if (!aiEnabled("TeacherAgent.chat")) return { error: "O chat com o professor requer IA configurada." };
   if (!message.trim() || message.length > 2000) return { error: "Mensagem vazia ou longa demais." };
   if (!(await rateLimit(`chat:${user.id}`, 60, 60 * 60_000))) return { error: "Muitas mensagens. Aguarde um pouco." };
   const node = await getNode(user.id, nodeId);
@@ -126,7 +126,7 @@ export async function tutorChat(nodeId: string, message: string): Promise<{ repl
 
 export async function explainBack(nodeId: string, prompt: string, answer: string): Promise<{ score?: number; feedback?: string; gaps?: string[]; error?: string }> {
   const user = await requireUser();
-  if (!aiEnabled()) return { error: "A correção automática da explicação requer IA. Compare com o resumo da aula e faça sua autoavaliação." };
+  if (!aiEnabled("TeacherAgent.feynman")) return { error: "A correção automática da explicação requer IA. Compare com o resumo da aula e faça sua autoavaliação." };
   if (answer.trim().length < 20) return { error: "Escreva uma explicação um pouco mais completa." };
   const node = await getNode(user.id, nodeId);
   if (!node) return { error: "Assunto não encontrado." };

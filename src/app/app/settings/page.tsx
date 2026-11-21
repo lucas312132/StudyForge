@@ -9,7 +9,7 @@ import {
   Stat,
 } from "@/components/ui";
 import { deleteAccount, saveSettings } from "@/lib/actions/study";
-import { aiEnabled } from "@/lib/ai/provider";
+import { AI_DAILY_TOKEN_LIMIT, aiEnabled } from "@/lib/ai/provider";
 import { requireUser } from "@/lib/auth";
 import { one, q } from "@/lib/db";
 import { ExportButton } from "./export-button";
@@ -32,7 +32,7 @@ export default async function SettingsPage() {
       [user.id],
     ),
   ]);
-  const limit = Number(process.env.AI_DAILY_TOKEN_LIMIT ?? 400000);
+  const limit = AI_DAILY_TOKEN_LIMIT;
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 animate-in">
