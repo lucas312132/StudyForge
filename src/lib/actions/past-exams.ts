@@ -5,6 +5,7 @@ import { z } from "zod/v4";
 import { requireUser } from "../auth";
 import { one, q } from "../db";
 import { extractText, sniff } from "../edital/extract";
+import { userMessage } from "../errors";
 import { loadRules } from "../learning/approval";
 import { combine, type ImportItem, parseGabarito, parseProva } from "../learning/past-exams";
 import { getActiveProject, nodeOptions, type NodeOption } from "../project";
@@ -25,7 +26,12 @@ async function readInput(fd: FormData, field: string): Promise<string | { error:
   const buf = Buffer.from(await file.arrayBuffer());
   const kind = sniff(buf, file.name);
   if (!kind) return { error: "Formato não suportado. Envie PDF, DOCX, TXT, PNG ou JPG." };
-  const ex = await extractText(buf, kind);
+  let ex;
+  try {
+    ex = await extractText(buf, kind);
+  } catch (e) {
+    return { error: userMessage(e, "Não foi possível ler este arquivo. Confira se ele abre normalmente.") };
+  }
   if (ex.scanned) return { error: "Este PDF é digitalizado (imagem), sem texto. Envie as páginas como foto (PNG/JPG) para leitura por OCR, ou cole o texto." };
   return ex.pages.join("\n");
 }

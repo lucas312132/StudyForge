@@ -1,6 +1,7 @@
 import { makeQuestions, teach, type LessonContent, type QuestionOutT, type TeachingContext } from "../ai/agents";
 import { aiEnabled } from "../ai/provider";
 import { one, q } from "../db";
+import { UserError } from "../errors";
 import { awardXp, checkAchievements, markActiveToday, XP } from "./gamification";
 import { recomputeProgress, STATUS_RANK } from "./mastery";
 import { newCard } from "./srs";
@@ -207,7 +208,7 @@ export async function addFlashcards(userId: string, node: NodeInfo, cards: { fro
     ]);
 }
 
-export class NoSourceError extends Error {}
+export class NoSourceError extends UserError {}
 
 /** Cria uma aula (IA quando configurada; senão a partir de fontes abertas) e persiste questões e flashcards. */
 export async function createLesson(userId: string, nodeId: string) {

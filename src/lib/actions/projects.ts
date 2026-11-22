@@ -12,6 +12,7 @@ import { requireUser, sha256 } from "../auth";
 import { one, q } from "../db";
 import { confirmVersion, processVersion } from "../edital/analyze";
 import { MIME, sniff } from "../edital/extract";
+import { userMessage } from "../errors";
 import { DraftNodeSchema, TITLE_MAX, type Draft } from "../edital/types";
 import { regeneratePlan } from "../learning/planner";
 import { ownedProject } from "../project";
@@ -53,7 +54,11 @@ export async function updateProject(_: ActionState, fd: FormData): Promise<Actio
 
 export async function deleteProject(fd: FormData) {
   const user = await requireUser();
-  await q(`DELETE FROM study_projects WHERE id=$1 AND user_id=$2`, [String(fd.get("id")), user.id]);
+  const id = String(fd.get("id"));
+  const files = await q<{ storage_path: string }>(`SELECT storage_path FROM edital_versions WHERE project_id=$1 AND user_id=$2`, [id, user.id]);
+  await q(`DELETE FROM study_projects WHERE id=$1 AND user_id=$2`, [id, user.id]);
+  // Os arquivos enviados saem junto com o projeto (LGPD e espaço em disco).
+  for (const f of files) await fs.rm(f.storage_path, { force: true });
   revalidatePath("/app", "layout");
   redirect("/app/projects");
 }
@@ -121,21 +126,42 @@ export async function changeRole(fd: FormData) {
   if (v) redirect(`/app/projects/${v.project_id}/review/${id}`);
 }
 
-const DraftInput = z.object({
-  exam: z.object({
-    name: z.string().nullable(),
-    organizer: z.string().nullable(),
-    institution: z.string().nullable(),
-    role: z.string().nullable(),
-    examDate: z.iso.date("Data da prova inválida.").nullish(),
-  }),
-  subjects: z.array(DraftNodeSchema).min(1, "Mantenha ao menos uma disciplina.").max(100),
-  criteria: z.array(z.string()),
-  stages: z.array(z.object({ name: z.string(), date: z.string().nullable() })),
-  references: z.array(z.string()),
-  legislation: z.array(z.string()),
-  warnings: z.array(z.string()),
-});
+const short = z.string().max(300).nullable();
+const list = z.array(z.string().max(2000)).max(200);
+// Cada item vira um INSERT na confirmação: sem teto, um rascunho de 25 MB trava o banco.
+const MAX_NODES = 3000;
+const MAX_DEPTH = 4;
+function treeSize(nodes: Draft["subjects"], depth = 1): { count: number; depth: number } {
+  let count = 0;
+  let deepest = nodes.length ? depth : depth - 1;
+  for (const n of nodes) {
+    const sub = treeSize(n.children, depth + 1);
+    count += 1 + sub.count;
+    deepest = Math.max(deepest, sub.depth);
+  }
+  return { count, depth: deepest };
+}
+
+const DraftInput = z
+  .object({
+    exam: z.object({
+      name: short,
+      organizer: short,
+      institution: short,
+      role: short,
+      examDate: z.iso.date("Data da prova inválida.").nullish(),
+    }),
+    subjects: z.array(DraftNodeSchema).min(1, "Mantenha ao menos uma disciplina.").max(100),
+    criteria: list,
+    stages: z.array(z.object({ name: z.string().max(300), date: z.string().max(40).nullable() })).max(50),
+    references: list,
+    legislation: list,
+    warnings: list,
+  })
+  .refine((d) => {
+    const t = treeSize(d.subjects);
+    return t.count <= MAX_NODES && t.depth <= MAX_DEPTH;
+  }, `A estrutura passa do limite (${MAX_NODES} itens, ${MAX_DEPTH} níveis). Remova itens repetidos ou junte assuntos.`);
 
 /** Erro de validação do rascunho dito em português e apontando o item, para o usuário achar e corrigir no editor. */
 function draftError(draft: Draft, issue: { message: string; path: PropertyKey[] }) {
@@ -157,7 +183,7 @@ export async function confirmEdital(versionId: string, draft: Draft): Promise<Ac
     await confirmVersion(user.id, versionId, p.data as Draft);
     projectId = (await one<{ project_id: string }>(`SELECT project_id FROM edital_versions WHERE id=$1`, [versionId]))!.project_id;
   } catch (e) {
-    return { error: (e as Error).message };
+    return { error: userMessage(e) };
   }
   try {
     await regeneratePlan(user.id, projectId);

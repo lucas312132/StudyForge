@@ -62,6 +62,7 @@ npm run lint
 | `ANTHROPIC_API_KEY` | Para IA | Habilita professor, análise do edital por IA, OCR de PDF escaneado, questões geradas. |
 | `AI_MODEL` | Não | Padrão `claude-opus-5-5`. |
 | `AI_DAILY_TOKEN_LIMIT` | Não | Limite diário de tokens por usuário (controle de custo). |
+| `AI_GLOBAL_DAILY_TOKEN_LIMIT` | Não | Limite diário de tokens somando todos os usuários (padrão 5 milhões). |
 | `BRAVE_SEARCH_API_KEY` | Não | Busca web (Brave Search API) além da Wikipédia. |
 | `APP_URL` | Produção | URL pública (links de redefinição de senha). |
 | `APP_TZ` | Não | Fuso usado em "hoje" e no plano (padrão `America/Sao_Paulo`). |

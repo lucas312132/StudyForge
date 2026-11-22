@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { toJSONSchema, type z } from "zod/v4";
 import { one, q } from "../db";
+import { UserError } from "../errors";
 
 /**
  * Interface independente de fornecedor. Os agentes só conhecem `generateObject`;
@@ -25,7 +26,7 @@ interface Provider {
   priceUsdPerMTok(model: string): { input: number; output: number };
 }
 
-export class AIError extends Error {}
+export class AIError extends UserError {}
 
 function anthropicProvider(): Provider {
   const client = new Anthropic();
@@ -94,7 +95,10 @@ function geminiProvider(): Provider {
       }
       if (res.status === 503) throw new AIError("O Gemini está sobrecarregado agora. Tente novamente em alguns minutos.");
       if (res.status === 429) throw new AIError("Limite de uso do Gemini atingido por hoje. Tente novamente amanhã.");
-      if (!res.ok) throw new AIError(`O Gemini recusou a chamada (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`);
+      if (!res.ok) {
+        console.error("[ai] Gemini HTTP", res.status, (await res.text()).slice(0, 500));
+        throw new AIError(`O Gemini recusou a chamada (HTTP ${res.status}). Tente novamente mais tarde.`);
+      }
       const body = await res.json();
       const cand = body.candidates?.[0];
       if (cand?.finishReason === "MAX_TOKENS") throw new AIError("Resposta da IA excedeu o limite de tamanho. Tente um documento menor.");
@@ -118,6 +122,8 @@ const providers: Record<string, () => Provider> = { anthropic: anthropicProvider
 // Versão de teste (plano de venda): IA só na análise do edital. Para ligar outras partes: AI_AGENTS=EditalAnalyzer,QuestionAgent,...
 const AGENTS_ON = new Set((process.env.AI_AGENTS || "EditalAnalyzer,EditalRoles").split(",").map((a) => a.trim()));
 export const AI_DAILY_TOKEN_LIMIT = Number(process.env.AI_DAILY_TOKEN_LIMIT || 400_000); // edital grande: listar cargos + ler ≈ 220 mil
+// Teto do app inteiro: sem ele, contas grátis criadas em série gastam a cota/fatura de todos.
+export const AI_GLOBAL_DAILY_TOKEN_LIMIT = Number(process.env.AI_GLOBAL_DAILY_TOKEN_LIMIT || 5_000_000);
 
 /** Sem `agent`: há chave configurada. Com `agent`: e essa parte do app pode usar IA. */
 export function aiEnabled(agent?: string) {
@@ -143,6 +149,11 @@ export async function generateObject<T extends z.ZodType>(args: GenerateArgs<T>)
     [args.userId],
   );
   if ((used?.t ?? 0) >= limit) throw new AIError("Limite diário de uso de IA atingido. Tente novamente amanhã.");
+  const all = await one<{ t: number }>(`SELECT coalesce(sum(input_tokens + output_tokens),0)::bigint::float8 t FROM ai_usage WHERE created_at > now() - interval '1 day'`);
+  if ((all?.t ?? 0) >= AI_GLOBAL_DAILY_TOKEN_LIMIT) {
+    console.error("[ai] teto global diário atingido", all?.t);
+    throw new AIError("A IA atingiu o limite de uso do dia para todo o app. Tente novamente amanhã.");
+  }
   const p = provider();
   const model = p.modelFor(args.agent);
   const r = await p.generate(args, model);

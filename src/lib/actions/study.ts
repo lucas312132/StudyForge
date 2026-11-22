@@ -6,9 +6,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod/v4";
 import type { ActionState } from "@/components/action-form";
 import { gradeExplanation, tutorReply } from "../ai/agents";
-import { aiEnabled, AIError } from "../ai/provider";
+import { aiEnabled } from "../ai/provider";
 import { endSession, requireUser } from "../auth";
 import { one, q } from "../db";
+import { userMessage } from "../errors";
 import { errorSession } from "../learning/errors";
 import { awardXp, checkAchievements, markActiveToday, XP } from "../learning/gamification";
 import { recomputeProgress } from "../learning/mastery";
@@ -17,13 +18,13 @@ import { loadRules } from "@/lib/learning/approval";
 import { buildSession } from "../learning/session";
 import { createExamSimulado, createSimulado, finishSimulado, type Mode } from "../learning/simulado";
 import { review, RATINGS } from "../learning/srs";
-import { addFlashcards, buildContext, completePlanItems, createLesson, generatePractice, getNode, NoSourceError, recordAttempt } from "../learning/teaching";
+import { addFlashcards, buildContext, completePlanItems, createLesson, generatePractice, getNode, recordAttempt } from "../learning/teaching";
 import { getActiveProject } from "../project";
 import { daysBetween, todayISO } from "../text";
 import { rateLimit } from "../ratelimit";
 import { researchNode } from "../research";
 
-const errMsg = (e: unknown) => (e instanceof AIError || e instanceof NoSourceError ? e.message : (console.error(e), "Ocorreu um erro inesperado. Tente novamente."));
+const errMsg = (e: unknown) => userMessage(e);
 
 // ---------- Configurações / onboarding ----------
 const SettingsInput = z.object({
@@ -97,7 +98,7 @@ export async function practiceMore(_: ActionState, fd: FormData): Promise<Action
 
 export async function selfRate(nodeId: string, rating: number) {
   const user = await requireUser();
-  if (rating < 1 || rating > 5) return;
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !(await getNode(user.id, nodeId))) return;
   await q(
     `INSERT INTO learning_progress(user_id, node_id, self_rating) VALUES ($1,$2,$3) ON CONFLICT (user_id,node_id) DO UPDATE SET self_rating=$3`,
     [user.id, nodeId, rating],
@@ -128,10 +129,11 @@ export async function explainBack(nodeId: string, prompt: string, answer: string
   const user = await requireUser();
   if (!aiEnabled("TeacherAgent.feynman")) return { error: "A correção automática da explicação requer IA. Compare com o resumo da aula e faça sua autoavaliação." };
   if (answer.trim().length < 20) return { error: "Escreva uma explicação um pouco mais completa." };
+  if (answer.length > 5000) return { error: "Explicação longa demais (limite de 5000 caracteres)." };
   const node = await getNode(user.id, nodeId);
   if (!node) return { error: "Assunto não encontrado." };
   try {
-    return await gradeExplanation(user.id, await buildContext(user.id, node), prompt, answer);
+    return await gradeExplanation(user.id, await buildContext(user.id, node), prompt.slice(0, 1000), answer);
   } catch (e) {
     return { error: errMsg(e) };
   }
@@ -229,6 +231,7 @@ export async function addFlashcard(_: ActionState, fd: FormData): Promise<Action
   const back = String(fd.get("back") ?? "").trim();
   if (!node) return { error: "Escolha um assunto do edital." };
   if (!front || !back) return { error: "Preencha frente e verso." };
+  if (front.length > 2000 || back.length > 2000) return { error: "Frente e verso têm limite de 2000 caracteres cada." };
   await addFlashcards(user.id, node, [{ front, back }], "user");
   revalidatePath("/app/flashcards");
   return { ok: "Cartão criado." };
@@ -340,7 +343,7 @@ export async function createExamSimuladoAction(_: ActionState, fd: FormData): Pr
   try {
     id = await createExamSimulado(user.id, project.id, p.data.exam, p.data.minutes);
   } catch (e) {
-    return { error: e instanceof Error ? e.message : errMsg(e) };
+    return { error: errMsg(e) };
   }
   redirect(`/app/simulados/${id}`);
 }
@@ -364,7 +367,7 @@ export async function createSimuladoAction(_: ActionState, fd: FormData): Promis
   try {
     id = await createSimulado(user.id, project.id, { mode: p.data.mode as Mode, n: p.data.n, minutes: p.data.minutes, nodeId: p.data.nodeId || null });
   } catch (e) {
-    return { error: e instanceof Error ? e.message : errMsg(e) };
+    return { error: errMsg(e) };
   }
   redirect(`/app/simulados/${id}`);
 }

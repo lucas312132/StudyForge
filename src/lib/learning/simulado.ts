@@ -1,5 +1,6 @@
 import { aiEnabled } from "../ai/provider";
 import { one, q } from "../db";
+import { UserError } from "../errors";
 import { loadRules } from "./approval";
 import { awardXp, checkAchievements, markActiveToday, XP } from "./gamification";
 import { loadUnits } from "./planner";
@@ -97,7 +98,7 @@ export async function createSimulado(userId: string, projectId: string, o: { mod
     const tf = candidates.filter((x) => x.kind === "tf");
     if (tf.length >= o.n) candidates = tf;
   }
-  if (!candidates.length) throw new Error("Não há questões suficientes para este simulado. Estude alguns assuntos (as aulas geram questões) ou configure a IA.");
+  if (!candidates.length) throw new UserError("Não há questões suficientes para este simulado. Estude alguns assuntos (as aulas geram questões) ou configure a IA.");
 
   let chosen: PoolQ[];
   if (o.mode === "full" || o.mode === "diagnostic") {
@@ -144,7 +145,7 @@ export async function finishSimulado(userId: string, simId: string, answers: { q
     `SELECT id, project_id, question_ids, finished_at FROM simulados WHERE id=$1 AND user_id=$2`,
     [simId, userId],
   );
-  if (!sim) throw new Error("Simulado não encontrado");
+  if (!sim) throw new UserError("Simulado não encontrado");
   if (sim.finished_at) return;
   const allowed = new Set(sim.question_ids);
   const given = new Map(answers.filter((a) => allowed.has(a.questionId) && a.chosen).map((a) => [a.questionId, a]));
@@ -221,7 +222,7 @@ export async function createExamSimulado(userId: string, projectId: string, exam
      ORDER BY substring(source_ref from ' · item ([0-9]+)')::int`,
     [userId, projectId, exam],
   );
-  if (ids.length < 3) throw new Error("Prova não encontrada ou com menos de 3 questões importadas.");
+  if (ids.length < 3) throw new UserError("Prova não encontrada ou com menos de 3 questões importadas.");
   const r = await one<{ id: string }>(
     `INSERT INTO simulados(user_id, project_id, mode, title, time_limit_min, question_ids) VALUES ($1,$2,'full',$3,$4,$5) RETURNING id`,
     [userId, projectId, `Prova anterior: ${exam}`.slice(0, 300), minutes, ids.map((x) => x.id)],

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { AIError, aiEnabled, generateObject, UNTRUSTED_RULE } from "../ai/provider";
 import { one, q, tx } from "../db";
+import { UserError } from "../errors";
 import { containsExcerpt, coverage, normalize } from "../text";
 import { extractText, type FileKind } from "./extract";
 import { fillWeights, isoDate, parseHeuristic } from "./heuristic";
@@ -222,7 +223,7 @@ export async function processVersion(versionId: string) {
     }
     if (!draft) {
       if (ex.scanned)
-        throw new Error(
+        throw new UserError(
           aiFailed
             ? `PDF digitalizado (sem camada de texto) só é lido pela IA, e a IA falhou: ${aiFailed}`
             : aiOn
@@ -237,7 +238,7 @@ export async function processVersion(versionId: string) {
     draft = fillWeights(draft, fullText); // peso e nº de questões da tabela de provas, quando o documento tem
     // Sem conteúdo programático não há o que estudar: erro claro em vez de uma revisão vazia ou inventada.
     if (!draft.subjects.length)
-      throw new Error(draft.warnings.find((w) => /conte[úu]do program[áa]tico/i.test(w)) ?? "Nenhuma disciplina do conteúdo programático foi encontrada no documento.");
+      throw new UserError(draft.warnings.find((w) => /conte[úu]do program[áa]tico/i.test(w)) ?? "Nenhuma disciplina do conteúdo programático foi encontrada no documento.");
     // Sem texto extraído (PDF digitalizado lido pela IA) não há como validar literalmente.
     if (fullText.replace(/\s/g, "").length > 200) draft = validateAgainstText(draft, fullText, ex.pages.length > 1);
     else draft.warnings.push("Documento digitalizado: os trechos citados não puderam ser conferidos automaticamente com o texto.");
@@ -259,7 +260,8 @@ export async function processVersion(versionId: string) {
     ]);
   } catch (e) {
     console.error("[edital] falha no processamento", versionId, e);
-    await q(`UPDATE edital_versions SET status='error', error=$2 WHERE id=$1`, [v.id, String((e as Error).message).slice(0, 500)]);
+    const msg = e instanceof UserError ? e.message : "Não foi possível ler este arquivo. Confira se ele abre normalmente e tente de novo.";
+    await q(`UPDATE edital_versions SET status='error', error=$2 WHERE id=$1`, [v.id, msg.slice(0, 500)]);
   }
 }
 
@@ -270,7 +272,7 @@ export async function processVersion(versionId: string) {
 export async function confirmVersion(userId: string, versionId: string, draft: Draft) {
   await tx(async (t) => {
     const v = (await t.query<{ project_id: string }>(`SELECT project_id FROM edital_versions WHERE id=$1 AND user_id=$2 AND status='review'`, [versionId, userId])).rows[0];
-    if (!v) throw new Error("Versão não encontrada ou já confirmada.");
+    if (!v) throw new UserError("Versão não encontrada ou já confirmada.");
     const existing = (
       await t.query<{ id: string; parent_id: string | null; title: string }>(
         `SELECT id, parent_id, title FROM syllabus_nodes WHERE project_id=$1 AND removed_in_version_id IS NULL`,

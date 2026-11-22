@@ -30,6 +30,7 @@ export const sha256 = (s: string | Buffer) => createHash("sha256").update(s).dig
 /** Cria a sessão no banco (só o hash do token é guardado) e retorna o token para o cookie. */
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
+  await q(`DELETE FROM sessions WHERE expires_at < now()`); // limpeza de sessões vencidas
   await q(`INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '${SESSION_DAYS} days')`, [
     sha256(token),
     userId,

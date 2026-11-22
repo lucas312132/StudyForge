@@ -36,12 +36,16 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
   redirect("/app/onboarding");
 }
 
+const DUMMY_HASH = `scrypt$${Buffer.alloc(16).toString("base64")}$${Buffer.alloc(64).toString("base64")}`;
+
 export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
   if (!(await rateLimit(`login:${await ip()}:${email}`, 8, 15 * 60_000))) return { error: "Muitas tentativas. Aguarde 15 minutos." };
   const u = await one<{ id: string; password_hash: string }>(`SELECT id, password_hash FROM users WHERE email=$1`, [email]);
-  if (!u || !(await verifyPassword(password, u.password_hash))) return { error: "E-mail ou senha incorretos." };
+  // Sem conta, compara com um hash falso: o tempo de resposta não revela quais e-mails estão cadastrados.
+  const ok = await verifyPassword(password, u?.password_hash ?? DUMMY_HASH);
+  if (!u || !ok) return { error: "E-mail ou senha incorretos." };
   await startSession(u.id);
   redirect("/app");
 }
@@ -55,6 +59,7 @@ export async function forgotAction(_: ActionState, fd: FormData): Promise<Action
   if (!(await rateLimit(`forgot:${await ip()}`, 5, 15 * 60_000))) return { error: "Muitas solicitações. Aguarde alguns minutos." };
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const u = await one<{ id: string }>(`SELECT id FROM users WHERE email=$1`, [email]);
+  await q(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day'`); // limpeza de links vencidos
   if (u) {
     const token = randomBytes(32).toString("base64url");
     await q(`INSERT INTO password_resets(token_hash, user_id, expires_at) VALUES ($1,$2, now() + interval '1 hour')`, [sha256(token), u.id]);
@@ -86,6 +91,7 @@ export async function resetAction(_: ActionState, fd: FormData): Promise<ActionS
   if (!r) return { error: "Link inválido ou expirado. Solicite um novo." };
   await q(`UPDATE users SET password_hash=$2 WHERE id=$1`, [r.user_id, await hashPassword(password)]);
   await q(`DELETE FROM sessions WHERE user_id=$1`, [r.user_id]); // encerra sessões antigas
+  await q(`DELETE FROM password_resets WHERE user_id=$1`, [r.user_id]); // outros links pendentes deixam de valer
   await startSession(r.user_id);
   redirect("/app");
 }
