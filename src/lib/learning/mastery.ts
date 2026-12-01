@@ -1,5 +1,6 @@
 import { q } from "../db";
 import { retrievability, type StoredCard } from "./srs";
+import { todayISO } from "../text";
 
 export type Status = "not_started" | "learning" | "reviewing" | "developing" | "mastered" | "reinforce";
 
@@ -34,7 +35,7 @@ export function computeMastery({ attempts, lessonsSeen, avgRetrievability }: Mas
     acc += w * (a.correct ? 1 : 0);
   });
   const accuracy = acc / wSum;
-  const days = new Set(attempts.map((a) => a.at.toISOString().slice(0, 10))).size;
+  const days = new Set(attempts.map((a) => todayISO(a.at))).size; // dia no fuso do app, não em UTC
   const retention = avgRetrievability ?? 1;
   const mastery = Math.round(accuracy * Math.min(1, n / 5) * retention * 100) / 100;
 

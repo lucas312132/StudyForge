@@ -174,6 +174,8 @@ export async function regeneratePlan(userId: string, projectId: string) {
     return true;
   });
   await tx(async (t) => {
+    // Trava o projeto: duas regenerações ao mesmo tempo (painel + plano) não gravam o dia em dobro.
+    await t.query(`SELECT 1 FROM study_projects WHERE id=$1 FOR UPDATE`, [projectId]);
     await t.query(`UPDATE plan_items SET status='missed' WHERE user_id=$1 AND project_id=$2 AND status='pending' AND day < $3`, [userId, projectId, today]);
     await t.query(`DELETE FROM plan_items WHERE user_id=$1 AND project_id=$2 AND status='pending' AND NOT manual AND day >= $3`, [userId, projectId, today]);
     for (const it of finalItems)

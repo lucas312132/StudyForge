@@ -67,6 +67,11 @@ describe("domínio (mastery)", () => {
     const same = Array.from({ length: 8 }, () => ({ correct: true, at: at("2026-11-16") }));
     expect(computeMastery({ attempts: same, lessonsSeen: 1, avgRetrievability: 0.95 }).status).toBe("reviewing");
   });
+  it("uma sessão à noite que cruza a meia-noite UTC continua sendo um dia só", () => {
+    // 20h50–21h10 em Brasília = 23h50–00h10 UTC
+    const night = Array.from({ length: 6 }, (_, i) => ({ correct: true, at: new Date(Date.UTC(2026, 10, 16, 23, 50 + i * 4)) }));
+    expect(computeMastery({ attempts: night, lessonsSeen: 1, avgRetrievability: 0.95 }).status).toBe("reviewing");
+  });
   it("acertos espaçados em dias diferentes com boa retenção → dominado", () => {
     const spaced = Array.from({ length: 6 }, (_, i) => ({ correct: true, at: at(addDays("2026-11-10", i)) }));
     expect(computeMastery({ attempts: spaced, lessonsSeen: 1, avgRetrievability: 0.9 }).status).toBe("mastered");

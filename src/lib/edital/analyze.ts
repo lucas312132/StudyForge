@@ -185,7 +185,7 @@ export async function editalAiUsedThisMonth(userId: string, versionId: string | 
 /** Pipeline completo de uma versão: extração → (OCR) → análise → validação → diff. Erros ficam registrados para reprocessamento. */
 export async function processVersion(versionId: string) {
   const v = await one<{ id: string; user_id: string; project_id: string; storage_path: string; mime: string; filename: string; roles: string[] | null; role: string | null }>(
-    `UPDATE edital_versions SET status='processing', error=NULL WHERE id=$1 RETURNING id, user_id, project_id, storage_path, mime, filename, roles, role`,
+    `UPDATE edital_versions SET status='processing', error=NULL, processing_started_at=now() WHERE id=$1 RETURNING id, user_id, project_id, storage_path, mime, filename, roles, role`,
     [versionId],
   );
   if (!v) return;

@@ -12,6 +12,12 @@ export const metadata = { title: "Análise do edital" };
 export default async function ReviewPage({ params }: { params: Promise<{ id: string; versionId: string }> }) {
   const { id, versionId } = await params;
   const user = await requireUser();
+  // Reinício do servidor (deploy, queda) no meio da leitura deixa a versão parada: depois de 15 min, vira erro e libera o "tentar de novo".
+  await one(
+    `UPDATE edital_versions SET status='error', error='a leitura foi interrompida porque o servidor reiniciou. Clique em Tentar novamente.'
+     WHERE id=$1 AND user_id=$2 AND status IN ('uploaded','processing') AND processing_started_at < now() - interval '15 minutes'`,
+    [versionId, user.id],
+  );
   const v = await one<{ id: string; version: number; filename: string; status: string; error: string | null; method: string | null; analysis: Draft | null; diff: { added: string[]; removed: string[]; kept: number } | null; ocr_used: boolean; roles: string[] | null; role: string | null }>(
     `SELECT id, version, filename, status, error, method, analysis, diff, ocr_used, roles, role FROM edital_versions WHERE id=$1 AND project_id=$2 AND user_id=$3`,
     [versionId, id, user.id],

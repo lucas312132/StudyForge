@@ -198,6 +198,15 @@ describe("refazer prova anterior", () => {
     expect(stems.map((s) => s.stem.match(/\d+/)![0])).toEqual(["1", "2", "3", "10"]);
     await expect(createExamSimulado(bob, project, e.exam, 10)).rejects.toThrow();
   });
+  it("entregar o mesmo simulado duas vezes ao mesmo tempo grava as respostas uma vez só", async () => {
+    const { finishSimulado } = await import("@/lib/learning/simulado");
+    const sim = (await one<{ id: string; question_ids: string[] }>(`SELECT id, question_ids FROM simulados WHERE user_id=$1 ORDER BY started_at DESC LIMIT 1`, [alice]))!;
+    const answers = sim.question_ids.map((questionId) => ({ questionId, chosen: "C", timeMs: 1000 }));
+    await Promise.all([finishSimulado(alice, sim.id, answers), finishSimulado(alice, sim.id, answers)]);
+    const n = await one<{ n: number }>(`SELECT count(*)::int n FROM question_attempts WHERE simulado_id=$1`, [sim.id]);
+    expect(n!.n).toBe(sim.question_ids.length);
+    expect((await one<{ score: number }>(`SELECT score FROM simulados WHERE id=$1`, [sim.id]))!.score).toBe(100);
+  });
 });
 
 describe("sessão: tamanho e reta final", () => {

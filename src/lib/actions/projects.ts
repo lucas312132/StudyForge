@@ -95,7 +95,7 @@ export async function reprocessVersion(fd: FormData) {
   const id = String(fd.get("versionId"));
   const v = await one<{ project_id: string }>(`SELECT project_id FROM edital_versions WHERE id=$1 AND user_id=$2 AND status IN ('error','review')`, [id, user.id]);
   if (!v) return;
-  await q(`UPDATE edital_versions SET status='uploaded' WHERE id=$1`, [id]);
+  await q(`UPDATE edital_versions SET status='uploaded', processing_started_at=now() WHERE id=$1`, [id]);
   after(() => processVersion(id));
   redirect(`/app/projects/${v.project_id}/review/${id}`);
 }
@@ -110,7 +110,7 @@ export async function chooseRole(fd: FormData) {
     [id, user.id],
   );
   if (!v || !v.roles?.includes(role)) return;
-  await q(`UPDATE edital_versions SET status='uploaded', role=$2 WHERE id=$1`, [id, role]);
+  await q(`UPDATE edital_versions SET status='uploaded', role=$2, processing_started_at=now() WHERE id=$1`, [id, role]);
   after(() => processVersion(id));
   redirect(`/app/projects/${v.project_id}/review/${id}`);
 }

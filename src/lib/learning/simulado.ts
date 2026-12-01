@@ -141,12 +141,27 @@ export function passProbability(scores: number[], target: number) {
 }
 
 export async function finishSimulado(userId: string, simId: string, answers: { questionId: string; chosen: string; timeMs: number }[]) {
-  const sim = await one<{ id: string; project_id: string; question_ids: string[]; finished_at: Date | null }>(
-    `SELECT id, project_id, question_ids, finished_at FROM simulados WHERE id=$1 AND user_id=$2`,
+  // Marca como entregue numa instrução só: duas entregas ao mesmo tempo (duas abas, reenvio) não gravam as respostas em dobro.
+  const sim = await one<{ id: string; project_id: string; question_ids: string[] }>(
+    `UPDATE simulados SET finished_at=now() WHERE id=$1 AND user_id=$2 AND finished_at IS NULL RETURNING id, project_id, question_ids`,
     [simId, userId],
   );
-  if (!sim) throw new UserError("Simulado não encontrado");
-  if (sim.finished_at) return;
+  if (!sim) {
+    if (await one(`SELECT 1 FROM simulados WHERE id=$1 AND user_id=$2`, [simId, userId])) return; // já entregue
+    throw new UserError("Simulado não encontrado");
+  }
+  try {
+    await gradeSimulado(userId, sim, answers);
+  } catch (e) {
+    // Falha no meio da correção: desfaz a entrega para o aluno poder reenviar (as respostas continuam no navegador).
+    await q(`DELETE FROM question_attempts WHERE simulado_id=$1`, [simId]);
+    await q(`UPDATE simulados SET finished_at=NULL WHERE id=$1 AND results IS NULL`, [simId]);
+    throw e;
+  }
+}
+
+async function gradeSimulado(userId: string, sim: { id: string; project_id: string; question_ids: string[] }, answers: { questionId: string; chosen: string; timeMs: number }[]) {
+  const simId = sim.id;
   const allowed = new Set(sim.question_ids);
   const given = new Map(answers.filter((a) => allowed.has(a.questionId) && a.chosen).map((a) => [a.questionId, a]));
   const { cebraspe } = await loadRules(sim.project_id);
@@ -176,7 +191,7 @@ export async function finishSimulado(userId: string, simId: string, answers: { q
   const totalItems = rows.length + blank;
   // Cebraspe: cada item Certo/Errado errado desconta um ponto; demais bancas: % de acertos.
   const score = totalItems ? Math.round(((correct - (net?.wrong ?? 0)) / totalItems) * 1000) / 10 : 0;
-  const prev = await q<{ score: number }>(`SELECT score FROM simulados WHERE user_id=$1 AND project_id=$2 AND finished_at IS NOT NULL ORDER BY finished_at`, [userId, sim.project_id]);
+  const prev = await q<{ score: number }>(`SELECT score FROM simulados WHERE user_id=$1 AND project_id=$2 AND score IS NOT NULL ORDER BY finished_at`, [userId, sim.project_id]);
   const target = (await one<{ target_score: number }>(`SELECT target_score FROM user_settings WHERE user_id=$1`, [userId]))?.target_score ?? 70;
   const byTopic = agg("node_title").sort((a, b) => a.correct / a.total - b.correct / b.total);
   const results = {

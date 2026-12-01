@@ -21,7 +21,7 @@ export default async function ReportsPage() {
     calibration(user.id, project.id),
     errorPatterns(user.id, project.id),
     retentionEstimate(user.id, project.id),
-    q<{ n: string; score: number }>(`SELECT to_char(finished_at,'DD/MM') n, score FROM simulados WHERE user_id=$1 AND project_id=$2 AND finished_at IS NOT NULL ORDER BY finished_at`, [user.id, project.id]),
+    q<{ n: string; score: number }>(`SELECT to_char(finished_at,'DD/MM') n, score FROM simulados WHERE user_id=$1 AND project_id=$2 AND score IS NOT NULL ORDER BY finished_at`, [user.id, project.id]),
     one<{ xp: number }>(`SELECT coalesce(sum(amount),0)::int xp FROM xp_events WHERE user_id=$1`, [user.id]),
     q<{ code: string; at: string }>(`SELECT code, to_char(unlocked_at,'DD/MM/YYYY') at FROM achievements WHERE user_id=$1 ORDER BY unlocked_at`, [user.id]),
     streak(user.id),

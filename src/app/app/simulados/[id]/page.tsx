@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AutoRefresh } from "@/components/auto-refresh";
 import type { RunnerQuestion } from "@/components/question-runner";
 import { Badge, Card, LinkButton, Notice, ORIGIN_LABEL, PageHeader, Progress, Stat, SourceRef } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -49,7 +50,14 @@ export default async function SimuladoPage({ params }: { params: Promise<{ id: s
     );
   }
 
-  const r = sim.results!;
+  if (!sim.results)
+    return (
+      <Card className="flex items-center gap-3">
+        <AutoRefresh />
+        <div className="text-sm text-muted">Corrigindo o simulado…</div>
+      </Card>
+    );
+  const r = sim.results;
   const review = await q<{ id: string; stem: string; kind: string; options: string[]; answer: string; explanation: string; origin: string; source_ref: string | null; chosen: string; correct: boolean | null; title: string }>(
     // Parte das questões do simulado (não das tentativas): itens deixados em branco no Cebraspe também aparecem no gabarito.
     `SELECT qu.id, qu.stem, qu.kind, qu.options, qu.answer, qu.explanation, qu.origin, qu.source_ref, coalesce(a.chosen,'-') chosen, a.correct, n.title
