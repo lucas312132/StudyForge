@@ -173,3 +173,7 @@ src/lib/learning/     FSRS, domínio, planejador, simulado, recomendação, gami
 src/lib/actions/      Server Actions (todas validam sessão e dono do recurso)
 tests/, e2e/          vitest e Playwright
 ```
+
+## Licença
+
+[MIT](LICENSE)
